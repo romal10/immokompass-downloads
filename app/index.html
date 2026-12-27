@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="ImmoKompass – Immobilien, Gewerbe und Unternehmensnachfolgen vergleichen. Mit transparenten Kosten, Standortanalyse, Merklisten und Finanzierungsrechner.">
+<title>ImmoKompass – Immobilien richtig entscheiden</title>
+<link rel="stylesheet" href="style.css"><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#163b32"><link rel="apple-touch-icon" href="assets/icon-192.png">
+<script defer src="data.js"></script><script defer src="app.js"></script><script defer src="finance.js"></script><script defer src="pwa.js"></script>
+</head>
+<body>
+<header class="header">
+  <div class="wrap nav">
+    <a class="brand" href="#" data-view="search" aria-label="ImmoKompass Startseite"><span class="brand-mark"><span></span></span><span>Immo<span class="brand-accent">Kompass</span><small>IMMOBILIEN · GEWERBE</small></span></a>
+    <nav aria-label="Hauptnavigation">
+      <button class="nav-link active" data-view="search">Immobilien finden</button>
+      <button class="nav-link" data-view="calculator">Finanzierung</button><button class="nav-link" data-view="valuation">Wertermittlung</button>
+      <button class="nav-link" data-view="compare">Vergleichen <span class="nav-count" id="compareCount">0</span></button>
+    </nav>
+    <div class="nav-actions">
+      <button class="ghost saved-button" data-view="saved"><span aria-hidden="true">♡</span> <span>Merkliste</span> <span class="nav-count" id="savedCount">0</span></button>
+      <button class="secondary compact" id="installApp" hidden>App installieren</button>
+    </div>
+  </div>
+</header>
+<main>
+<section id="searchPage" class="view">
+  <div class="hero">
+    <div class="wrap hero-inner">
+      <div class="hero-copy"><p class="eyebrow hero-label"><span></span> DEUTSCHLANDWEIT SUCHEN</p>
+        <h1>Die richtige Immobilie.<br><em>Die richtige Entscheidung.</em></h1>
+        <p>Vergleiche nicht nur den Preis. Verstehe Kosten, Lage, Chancen und Risiken – bevor du dich entscheidest.</p>
+      </div>
+    </div>
+  </div>
+  <div class="wrap search-wrap">
+    <form class="search-panel" id="searchForm">
+      <div class="category-tabs" role="group" aria-label="Suchkategorie">
+        <button type="button" class="category active" data-mode="buy"><span class="tab-icon">⌂</span> Kaufen</button>
+        <button type="button" class="category" data-mode="rent"><span class="tab-icon">⌑</span> Mieten</button>
+        <button type="button" class="category" data-mode="commercial"><span class="tab-icon">▥</span> Gewerbe</button>
+        <button type="button" class="category" data-mode="business"><span class="tab-icon">▣</span> Unternehmen</button>
+      </div>
+      <div class="search-fields">
+        <label class="location-field"><span>Stadt oder Postleitzahl</span><input id="location" list="cities" placeholder="z. B. Pinneberg, Hamburg, 25421" autocomplete="postal-code"><datalist id="cities"><option value="Pinneberg"><option value="Clausthal-Zellerfeld"><option value="Hamburg"><option value="Frankfurt am Main"><option value="25421"><option value="38678"><option value="22047"><option value="60486"></datalist></label>
+        <label><span>Objektart</span><select id="type"><option value="">Alle Objektarten</option></select></label>
+        <label><span id="budgetLabel">Kaufpreis bis</span><input id="budget" type="number" min="0" step="1" placeholder="Kein Limit"></label>
+        <button class="primary search-submit" type="submit"><span aria-hidden="true">⌕</span> Suchen</button>
+      </div>
+      <div class="quick-locations"><span>Beliebte Suchorte</span><button type="button" data-city="Pinneberg">Pinneberg</button><button type="button" data-city="Hamburg">Hamburg</button><button type="button" data-city="Clausthal-Zellerfeld">Clausthal-Zellerfeld</button><button type="button" data-city="Frankfurt am Main">Frankfurt am Main</button><button type="button" data-city="">Alle Regionen</button></div>
+    </form>
+  </div>
+  <section class="wrap results-layout" id="resultsAnchor">
+    <aside class="filters">
+      <div class="filter-head"><h2>Filter</h2><button class="text-btn" id="resetFilters">Zurücksetzen</button></div>
+      <div class="filter-group" id="transactionFilter"><label for="transaction">Geschäftsart</label><select id="transaction"><option value="">Kauf & Miete</option><option value="buy">Kaufen</option><option value="rent">Mieten</option></select></div>
+      <div class="filter-group" id="roomsFilter"><label for="rooms">Zimmer ab</label><select id="rooms"><option value="">Beliebig</option><option value="2">2 Zimmer</option><option value="3">3 Zimmer</option><option value="4">4 Zimmer</option><option value="5">5 Zimmer</option><option value="6">6 Zimmer</option></select></div>
+      <div class="filter-group"><label for="area">Fläche ab (m²)</label><input id="area" type="number" min="0" placeholder="Beliebig"></div>
+      <div class="filter-group" id="feeFilter"><label for="fee">Hausgeld bis (€ / Monat)</label><input id="fee" type="number" min="0" placeholder="Beliebig"><small>Nur Angebote mit bekanntem Hausgeld.</small></div>
+      <div class="filter-group" id="energyFilter"><label for="energy">Energieeffizienz</label><select id="energy"><option value="">Alle Klassen</option><option value="good">A+ bis C</option><option value="medium">D bis E</option><option value="low">F bis H</option></select></div>
+      <div class="filter-group"><label class="check-line"><input id="noCommission" type="checkbox"> Nur provisionsfrei (bekannt)</label><label class="check-line"><input id="knownPrice" type="checkbox"> Nur mit Preisangabe</label><label class="check-line"><input id="excludeArchived" type="checkbox" checked> Archivierte ausblenden</label></div>
+      <div class="filter-tip"><strong>Finanzierung im Blick</strong><p>Ein niedriger Kaufpreis bedeutet nicht automatisch niedrige monatliche Kosten.</p><button class="link-button" data-view="calculator">Finanzierung berechnen</button></div>
+    </aside>
+    <div class="results-main">
+      <div class="results-heading"><div><p class="eyebrow">MARKTÜBERSICHT</p><h2 id="resultsTitle">Immobilien entdecken</h2><p id="resultsSubtitle" role="status"></p></div><label class="sort"><span>Sortieren nach</span><select id="sort"><option value="relevance">Relevanz</option><option value="priceAsc">Preis aufsteigend</option><option value="priceDesc">Preis absteigend</option><option value="area">Größte Fläche</option><option value="monthly">Monatliche Kosten</option></select></label></div>
+      <div class="notice"><span class="notice-icon" aria-hidden="true">i</span><div><strong><span id="feedStatus">Öffentliche Demo ohne Inserate.</span></strong> Suchprofil erstellen und direkt auf den Portalen weitersuchen.</div></div>
+      <div class="list-grid" id="results"></div>
+      <section class="portal-panel" id="portalPanel"><div><p class="eyebrow">WEITERSUCHEN</p><h2>Mehr Angebote auf den Originalportalen</h2><p id="portalText"></p><button class="secondary" id="copyProfile">Suchprofil kopieren</button></div><div class="portal-links" id="portalLinks"></div></section>
+    </div>
+  </section>
+  <section class="how-wrap"><div class="wrap"><div class="section-heading"><h2>Gut informiert entscheiden</h2><p>Von der Suche bis zur Besichtigung – mit transparenten Annahmen. ImmoKompass veröffentlicht selbst keine Inserate.</p></div><div class="steps"><article><div class="step-icon">⌕</div><h3>Passende Lage finden</h3><p>Ort oder PLZ eingeben und Filter auf Budget, Zimmer und Objektart setzen.</p></article><article><div class="step-icon">≋</div><h3>Gesamtkosten vergleichen</h3><p>Finanzierung, Nebenkosten, Hausgeld und Sanierung berücksichtigen.</p></article><article><div class="step-icon">✓</div><h3>Direkt zum Anbieter</h3><p>Originalexposé, Kontakt und Bewerbungsunterlagen direkt auf dem jeweiligen Portal.</p></article></div></div></section>
+</section>
+<section class="view wrap inner-view hidden" id="savedPage"><div class="page-heading"><p class="eyebrow">DEINE AUSWAHL</p><h1>Merkliste</h1><p>Deine gemerkten Angebote bleiben in diesem Browser gespeichert.</p><button class="secondary" data-view="search">Immobilien finden</button></div><div class="list-grid" id="savedResults"></div></section>
+<section class="view wrap inner-view hidden" id="comparePage"><div class="page-heading"><p class="eyebrow">ENTSCHEIDUNGSHILFE</p><h1>Objekte vergleichen</h1><p>Bis zu vier Objekte nebeneinander: Kosten, Zustand, Lage und offene Fragen. Kauf- und Mietpreise sind unterschiedliche Größen.</p><button class="secondary" data-view="search">Weitere Objekte auswählen</button></div><div id="compareContent"></div></section>
+<section class="view wrap inner-view hidden" id="calculatorPage"><div class="page-heading"><p class="eyebrow">KOSTEN PLANEN</p><h1>Finanzierungsrechner</h1><p>Berechne deine monatliche Belastung, Kapitalbedarf und mögliche Mieteinnahmen. Frei veränderbare Modellwerte, keine Bankzusage.</p></div><div class="calc-tabs" role="group" aria-label="Rechnertyp"><button class="secondary active" data-calc-mode="buy">Immobilienkauf</button><button class="secondary" data-calc-mode="rent">Wohnungsmiete</button><button class="secondary" data-calc-mode="business">Gewerbe &amp; Betrieb</button></div><div id="calculatorContent"></div></section>
+<section class="view wrap inner-view hidden" id="valuationPage"><div class="page-heading"><p class="eyebrow">MARKTWERT ORIENTIERUNG</p><h1>Immobilienwert einschätzen</h1><p>Vergleichspreise nachvollziehbar auswerten. Kein Gutachten, keine automatische Verkehrswertermittlung.</p></div><div class="calc-layout"><div class="panel"><h2>Objekt &amp; Vergleichsangebote</h2><div class="calc-fields"><label>Ort / PLZ<input id="valueCity" placeholder="z. B. Pinneberg"></label><label>Objektart<select id="valueType"><option>Haus</option><option>Wohnung</option><option>Mehrfamilienhaus</option></select></label><label>Wohnfläche (m²)<input id="valueArea" type="number" min="1" placeholder="120"></label><label>Erfragter Kaufpreis (€)<input id="valuePrice" type="number" min="0"></label><label>Ausstehende Arbeiten (€; optional)<input id="valueRepair" type="number" min="0"></label></div><h3>Vergleichspreise (€/m²)</h3><p class="inline-note">Mindestens drei vergleichbare, ähnliche Objekte in derselben Mikrolage; Angebote sind keine beurkundeten Kaufpreise. Trenne Grundstück, Zustand und Nutzung. Eigene Vergleichswerte bleiben diese Sitzung.</p><textarea id="valueComps" rows="4" placeholder="z. B. 2500, 2700, 2900"></textarea><button class="primary" id="valueCalc">Orientierungswert berechnen</button><p class="inline-note">Leeres Vergleichsfeld: nutzt passende, nicht archivierte Angebote aus dem Datenbestand, wenn mindestens drei vorhanden sind. Das Zielobjekt möglichst nicht als Vergleich verwenden.</p></div><div><div class="panel" id="valuationResult"><h2>Ergebnis</h2><p>Bitte Wohnfläche und Vergleichspreise angeben.</p></div><div class="panel" style="margin-top:20px"><h2>Amtliche Daten und Prüfung</h2><p>Vergleichskäufe, Bodenrichtwerte und lokale Immobilienmarktberichte beim Gutachterausschuss abrufen.</p><p><a class="secondary" target="_blank" rel="noopener noreferrer" href="https://www.bodenrichtwerte-boris.de/">BORIS-D</a> <a class="secondary" target="_blank" rel="noopener noreferrer" href="https://www.gesetze-im-internet.de/bbaug/__194.html">Verkehrswert (§ 194 BauGB)</a></p></div></div></div></section></main>
+<footer><div class="wrap foot"><div><a class="brand footer-brand" href="#" data-view="search"><span class="brand-mark"><span></span></span><span>Immo<span class="brand-accent">Kompass</span></span></a><p>Immobilienentscheidung mit Transparenz.</p></div><div><strong>Hinweise</strong><p>Keine Vermittlung und keine Finanzberatung. Alle Daten sind unverbindlich. Wir speichern Merklisten und Checklisten ausschließlich lokal im Browser. Finanzdaten werden nur im geöffneten Rechner verarbeitet und nicht an Anbieter übertragen. Persönliche Bewerbungsunterlagen bleiben auf den Originalportalen.</p></div><div><strong>Quellen &amp; Berechnung</strong><p><a href="https://www.dnoti.de/fileadmin/user_upload/Arbeitshilfen/Steuerrecht/Aktuelle_Grunderwerbsteuersaetze_Stand_28_01_2026.pdf" target="_blank" rel="noopener">Grunderwerbsteuersätze 2026</a><br><a href="https://www.verbraucherzentrale.de/wissen/geld-versicherungen/bau-und-immobilienfinanzierung/immobilienfinanzierung-diese-modelle-gibt-es-und-das-sollten-sie-beachten-5801" target="_blank" rel="noopener">Verbraucherzentrale: Baufinanzierung</a></p></div></div></footer>
+<dialog id="detailDialog" class="detail-dialog"><div class="dialog-shell"><button class="close-dialog" type="button" data-close="detailDialog" aria-label="Schließen">×</button><div id="detailContent"></div></div></dialog>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<div class="compare-dock hidden" id="compareDock"><div><strong id="dockTitle"></strong><small>Ausgewählte Objekte</small></div><button class="text-btn" id="clearCompare">Leeren</button><button class="primary" data-view="compare">Vergleich öffnen</button></div>
+</body></html>
