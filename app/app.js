@@ -5,12 +5,14 @@ const num=(v,d=1)=>v==null?"—":new Intl.NumberFormat("de-DE",{maximumFractionD
 const esc=v=>String(v??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
 const safeUrl=v=>{try{const u=new URL(v);return ["https:","http:"].includes(u.protocol)?u.href:"#"}catch{return "#"}};
 const read=(k,fallback)=>{try{return JSON.parse(localStorage.getItem("immokompass:"+k))??fallback}catch{return fallback}};
-const save=(k,v)=>{try{localStorage.setItem("immokompass:"+k,JSON.stringify(v))}catch{toast("Lokaler Speicher ist nicht verfügbar.")}};
+const save=(k,v)=>{if(globalThis.persistIK?.(k,v))return;try{localStorage.setItem("immokompass:"+k,JSON.stringify(v))}catch{toast("Lokaler Speicher ist nicht verfügbar.")}};
 let inventory=LISTINGS, saved=new Set(read("saved",[])), compared=new Set(read("compare",[])), checks=read("checks",{}), mode="buy", view="search", selectedDetail=null;
+const resultPageSize=6;
+let resultPage=1,loadedThrough=1,similarPage=0,previousFilters="";
 let filters={location:"",type:"",budget:"",transaction:"",rooms:"",area:"",fee:"",energy:"",noCommission:false,knownPrice:false,excludeArchived:true,sort:"relevance"};
 const modes={buy:"Kaufen",rent:"Mieten",commercial:"Gewerbe",business:"Unternehmen"};
 const types={buy:["Haus","Wohnung","Mehrfamilienhaus","Grundstück"],rent:["Haus","Wohnung"],commercial:["Ladenfläche","Büro","Gastronomie","Lager / Halle"],business:["Gastronomie","Unternehmensnachfolge"]};
-const all=()=>inventory.filter(o=>o&&o.id);
+const all=()=>inventory.filter(o=>o&&o.id&&Germany.point(o));
 const byId=id=>all().find(o=>o.id===id);
 const label=o=>o.transaction==="rent"?(o.category==="commercial"?"Gewerbemiete":"Miete"):o.transaction==="business"?"Betriebsübernahme":o.category==="commercial"?"Gewerbekauf":"Kauf";
 const rate=(p,z=4.99,t=2)=>Number(p)*(z+t)/1200;
@@ -24,12 +26,13 @@ function toast(message){const el=$("#toast");el.textContent=message;el.classList
 function updateCounts(){
  const ids=new Set(all().map(o=>o.id));saved=new Set([...saved].filter(id=>ids.has(id)));compared=new Set([...compared].filter(id=>ids.has(id)));
  $("#savedCount").textContent=saved.size;$("#compareCount").textContent=compared.size;$("#dockTitle").textContent=compared.size+" im Vergleich";
- $("#compareDock").classList.toggle("hidden",compared.size===0||view==="compare");
+ $("#compareDock").classList.toggle("hidden",compared.size===0||view==="compare"||view==="desk");
 }
 function syncMode(){
  $$(".category").forEach(b=>{b.classList.toggle("active",b.dataset.mode===mode);b.setAttribute("aria-pressed",b.dataset.mode===mode)});
  $("#type").innerHTML='<option value="">Alle Objektarten</option>'+[...new Set([...types[mode],...all().filter(o=>o.category===mode&&o.type).map(o=>o.type)])].map(t=>'<option>'+esc(t)+'</option>').join("");
  $("#type").value=filters.type;
+ const source=$("#sourceFilter"),selectedSource=source.value;source.innerHTML='<option value="">Alle Anbieter</option>'+[...new Set(all().map(o=>o.source))].sort().map(v=>'<option>'+esc(v)+'</option>').join("");source.value=selectedSource;
  $("#budgetLabel").textContent=mode==="rent"?"Kaltmiete bis / Monat":mode==="commercial"?"Preis bis (€)":mode==="business"?"Kaufpreis bis":"Kaufpreis bis";
  $("#transactionFilter").classList.toggle("hidden",mode!=="commercial");
  $("#roomsFilter").classList.toggle("hidden",mode==="commercial"||mode==="business");
@@ -41,12 +44,17 @@ function syncMode(){
  if(mode==="business") $("#energy").value="";
 }
 function readFilters(){
- filters={location:$("#location").value.trim(),type:$("#type").value,budget:$("#budget").value,transaction:$("#transaction").value,rooms:$("#rooms").value,area:$("#area").value,fee:$("#fee").value,energy:$("#energy").value,noCommission:$("#noCommission").checked,knownPrice:$("#knownPrice").checked,excludeArchived:$("#excludeArchived").checked,sort:$("#sort").value};
+ filters={location:$("#location").value.trim(),type:$("#type").value,budget:$("#budget").value,minPrice:$("#minPrice").value,source:$("#sourceFilter").value,fresh:$("#freshOnly").checked,transaction:$("#transaction").value,rooms:$("#rooms").value,area:$("#area").value,fee:$("#fee").value,energy:$("#energy").value,noCommission:$("#noCommission").checked,knownPrice:$("#knownPrice").checked,excludeArchived:$("#excludeArchived").checked,sort:$("#sort").value};
+ filters.place=Germany.resolve(filters.location);
+ filters.radius=Number($("#radius").value)||0;
+ if(filters.radius&&!filters.location)filters.place.error="Für den Umkreis bitte zuerst Ort oder PLZ eingeben.";
 }
-function matches(o){
+function matches(o,ignoreLocation=false){
  if(o.category!==mode)return false;
- const f=filters,hay=normalize([o.city,o.zip,o.district,o.state,REGIONS[o.city]?.area].join(" "));
- if(f.location&&!normalize(f.location).split(/[\s,]+/).every(t=>/^\d+$/.test(t)?String(o.zip).startsWith(t):hay.includes(t)))return false;
+ const f=filters;
+ if(ignoreLocation!==true&&!Germany.matches(o,f.place,f.radius))return false;
+ if(f.source&&f.source!==o.source)return false;if(f.fresh&&(!o.feedId||o.archived||!o.lastSeen||Date.now()-Date.parse(o.lastSeen)>7*86400000))return false;
+ if(f.minPrice&& (o.price==null||o.price<Number(f.minPrice)))return false;
  if(f.type&&f.type!==o.type)return false;if(f.transaction&&f.transaction!==o.transaction)return false;
  if(f.budget!==""&&(o.price==null||o.price>Number(f.budget)))return false;
  if(f.rooms!==""&&(o.rooms==null||o.rooms<Number(f.rooms)))return false;
@@ -76,24 +84,76 @@ function card(o){
  return '<article class="property-card" data-id="'+esc(o.id)+'"><div class="card-head"><div class="tag-row">'+badge(label(o),"green")+badge(o.type)+badge(status,o.archived||status.includes("prüfen")?"warn":"")+'</div><button class="save-icon '+(active?"on":"")+'" type="button" aria-pressed="'+active+'" data-save="'+esc(o.id)+'" aria-label="'+(active?"Aus Merkliste entfernen":"In Merkliste speichern")+'">'+(active?"♥":"♡")+'</button></div><p class="card-location"><span class="pin" aria-hidden="true">⌖</span>'+esc(o.zip+" "+o.city+(o.district?" · "+o.district:""))+'</p><h3><a class="listing-title" target="_blank" rel="noopener noreferrer" href="'+esc(safeUrl(o.url))+'">'+esc(o.title)+'</a></h3><div class="price-row"><div class="price">'+(o.price==null?"Preis auf Anfrage":fmt(o.price))+'<small>'+esc(priceLabel(o))+'</small></div><div class="per-unit">'+esc(unit)+'</div></div><div class="specs">'+(o.area!=null?'<span>▧ <strong>'+num(o.area,2)+' m²</strong></span>':'<span>Fläche offen</span>')+(o.rooms!=null?'<span>⌑ <strong>'+num(o.rooms)+' Zi.</strong></span>':'')+(o.energy?'<span>▤ <strong>'+esc(o.energy)+'</strong></span>':'')+(o.commission===0?'<span><strong>Provisionsfrei</strong></span>':'')+'</div><div class="cost-strip">'+costMetrics(o)+'</div><div class="card-analysis">'+point(o.pros?.[0]??"Angaben vom Originalportal")+point(o.cons?.[0]??"Noch nicht geprüft",true)+'</div><div class="card-bottom"><div class="card-source"><span>'+esc(o.source)+' · '+esc(o.updatedAt??"Datum offen")+'</span><a target="_blank" rel="noopener noreferrer" href="'+esc(safeUrl(o.url))+'">Original ansehen</a></div><div class="card-actions"><a class="primary" target="_blank" rel="noopener noreferrer" href="'+esc(safeUrl(o.url))+'">Originalanzeige öffnen</a><button class="secondary" data-detail="'+esc(o.id)+'">Kosten & Risiken</button><button class="secondary '+(compare?"selected":"")+'" data-compare="'+esc(o.id)+'" aria-pressed="'+compare+'">'+(compare?"✓ Ausgewählt":"+ Vergleich")+'</button></div></div></article>'
 }
 function renderPortals(){
- const region=filters.location||"Deutschland",type=filters.type||({buy:"Haus Wohnung",rent:"Wohnung Haus",commercial:"Gewerbe Laden Büro",business:"Unternehmensnachfolge Betrieb"})[mode],action=mode==="buy"?"kaufen":mode==="rent"?"mieten":mode==="commercial"?(filters.transaction==="buy"?"kaufen":filters.transaction==="rent"?"mieten":"kaufen mieten"):"kaufen";
- const terms=[region,type,action,filters.rooms&&filters.rooms+" Zimmer",filters.budget&&"bis "+filters.budget+" Euro"].filter(Boolean).join(" ");
- const portals=mode==="business"?[["nexxt-change","nexxt-change.org","Unternehmensnachfolge"],["DUB","dub.de","Unternehmen kaufen"],["Kleinanzeigen","kleinanzeigen.de","Geschäftsangebote"]]:[["ImmoScout24","immobilienscout24.de","Immobilienportal"],["immowelt","immowelt.de","Immobiliensuche"],["Kleinanzeigen","kleinanzeigen.de","Private und gewerbliche Angebote"]];
+ const {place,radius,type,budget,minPrice,rooms,transaction}=filters;
+ $("#portalPanel").hidden=!!place.error;
+ $("#portalPanel").classList.toggle("hidden",!!place.error);
+ if(place.error){$("#portalLinks").innerHTML="";$("#portalText").textContent="";return}
+ const terms=[place.label,radius&&radius+" km",modes[mode],type,transaction&&modes[transaction],rooms&&"ab "+rooms+" Zimmer",minPrice&&"ab "+minPrice+" €",budget&&"bis "+budget+" €"].filter(Boolean).join(" · ");
  $("#portalText").dataset.terms=terms;
- $("#portalText").textContent="Suchprofil zum Kopieren: "+terms+". Filter auf dem Zielportal erneut setzen.";
- $("#portalLinks").innerHTML=portals.map(([name,domain,desc])=>{
-   const url=domain==="kleinanzeigen.de"
-     ? "https://www.kleinanzeigen.de/s-"+encodeURIComponent([region,type,action].join("-").replace(/[^a-zA-Z0-9äöüÄÖÜß-]+/g,"-"))+"/k0"
-     : "https://www."+domain+"/";
-   return '<a class="portal-link" target="_blank" rel="noopener noreferrer" href="'+esc(url)+'"><strong>'+esc(name)+'</strong><small>'+esc(desc)+'</small><span class="link-button">'+(domain==="kleinanzeigen.de"?"Stichwortsuche":"Portal öffnen")+' ↗</span></a>';
- }).join("");
+ $("#portalText").textContent=terms+". Budget, Umkreis und weitere Filter bitte im Portal prüfen und ergänzen.";
+ const local={
+  Pinneberg:["schleswig-holstein/pinneberg-kreis/pinneberg",785],
+  Hamburg:["hamburg/hamburg",9409],Berlin:["berlin/berlin",3331],
+  München:["bayern/muenchen",6411],
+  "Clausthal-Zellerfeld":["niedersachsen/goslar-kreis/clausthal-zellerfeld",2844]
+ }[place.city];
+ const area=local?place.city:"Deutschland";
+ const statePaths={BW:"baden-wuerttemberg",BY:"bayern",BE:"berlin/berlin",BB:"brandenburg",HB:"bremen",HH:"hamburg/hamburg",HE:"hessen",MV:"mecklenburg-vorpommern",NI:"niedersachsen",NW:"nordrhein-westfalen",RP:"rheinland-pfalz",SL:"saarland",SN:"sachsen",ST:"sachsen-anhalt",SH:"schleswig-holstein",TH:"thueringen"};
+ const route=mode==="commercial"?"gewerbeimmobilien":mode==="rent"?"wohnung-mieten":"immobilie-kaufen";
+ const scout="https://www.immobilienscout24.de/Suche/de/";
+ const scoutQuery=new URLSearchParams();
+ if(minPrice||budget)scoutQuery.set("price",(minPrice||"0")+"-"+(budget||""));
+ if(rooms)scoutQuery.set("numberofrooms",rooms+"-");
+ const query=scoutQuery.toString();
+ const links=mode==="business"?[["nexxt-change","Verkaufsangebote · Deutschland","https://www.nexxt-change.org/suche/verkaufsangebote"]]:[
+  ["ImmoScout24",({buy:"Kauf",rent:"Mietwohnungen",commercial:"Gewerbe"})[mode]+" · "+area,scout+(local?local[0]+"/":"")+route],
+  ["Kleinanzeigen","Alle Immobilien · "+area,"https://www.kleinanzeigen.de/s-immobilien/"+(local?local[0].split("/").pop()+"/c195l"+local[1]:"c195")]
+ ];
+ if(!local&&place.state&&mode!=="business")links.unshift(["ImmoScout24","Bundesland "+place.state+" · alle Immobilien",scout+statePaths[place.state]+"/immobilien"]);
+ if(mode==="rent"&&type!=="Wohnung")links.push(["ImmoScout24","Häuser zur Miete · Deutschland",scout+"haus-mieten"]);
+ if(mode==="buy"&&["Haus","Wohnung","Grundstück"].includes(type))links.push(["ImmoScout24",type+" · Deutschland",scout+({Haus:"haus",Wohnung:"wohnung",Grundstück:"grundstueck"})[type]+"-kaufen"]);
+ if(mode!=="business")links.push(["immowelt","Deutschland · weitere Angebote","https://www.immowelt.de/"],["meinestadt.de","Regionale Immobilien","https://www.meinestadt.de/deutschland/immobilien"],["ohne-makler.net","Private Immobilienangebote","https://www.ohne-makler.net/"]);
+ else links.push(["DUB","Unternehmensbörse","https://www.dub.de/"]);
+ $("#portalLinks").innerHTML=links.map(([,desc,url],index)=>'<a class="portal-link" target="_blank" rel="noopener noreferrer" href="'+esc(url.startsWith(scout)&&query?url+'?'+query:url)+'"><strong>'+esc(index===0?'Regionale Angebote':index===1?'Weitere Immobilien':'Weitere Suchmöglichkeit '+(index+1))+'</strong><small>'+esc(desc)+'</small><span class="link-button">Suche öffnen ↗</span></a>').join("");
 }
 function renderResults(){
- readFilters();const items=sorted(all().filter(matches));const total=all().filter(o=>o.category===mode&&!o.archived).length;
- $("#resultsTitle").textContent=(mode==="commercial"?"Gewerbeimmobilien":mode==="business"?"Unternehmen finden":mode==="rent"?"Mietobjekte finden":"Immobilien zum Kauf")+(filters.location?" in "+filters.location:"");
- $("#resultsSubtitle").textContent=items.length+" passende "+(items.length===1?"Anzeige":"Anzeigen")+" in der recherchierten Auswahl · "+total+" "+(total===1?"Eintrag":"Einträge")+" in dieser Kategorie";
- $("#results").innerHTML=items.length?items.map(card).join(""):'<div class="empty"><h3>Dein Suchprofil ist bereit</h3><p>Die Demo enthält keine Inserate. Kopiere dein Suchprofil und öffne unten ein Portal.</p><button class="secondary" id="emptyReset">Filter zurücksetzen</button><button class="secondary" id="emptyPortals">Portalangebote suchen</button></div>';
+ readFilters();const signature=JSON.stringify([mode,filters]);
+ if(signature!==previousFilters){resultPage=1;loadedThrough=1;similarPage=0;previousFilters=signature;}
+ const items=sorted(all().filter(matches));const total=all().filter(o=>o.category===mode&&!o.archived).length;
+ $("#resultsTitle").textContent=(mode==="commercial"?"Gewerbeimmobilien":mode==="business"?"Unternehmen finden":mode==="rent"?"Mietobjekte finden":"Immobilien zum Kauf")+(filters.place.error?"":" · "+filters.place.label+(filters.radius?" + "+filters.radius+" km":""));
+ $("#nearbyModes").innerHTML="";$("#resultPagination").innerHTML="";$("#similarResults").innerHTML="";
+ if(filters.place.error){
+  $("#resultsSubtitle").textContent=filters.place.error;
+  $("#results").innerHTML="";
+  renderPortals();updateCounts();return;
+ }
+ const nearby=all().filter(o=>!o.archived&&Germany.matches(o,filters.place,filters.radius));
+ $("#nearbyModes").innerHTML=Object.entries(modes).map(([m,title])=>{
+  const count=nearby.filter(o=>o.category===m).length;
+  return count&&m!==mode?'<button type="button" data-mode="'+m+'">'+esc(title)+' am Ort / im Umkreis ('+count+')</button>':"";
+ }).join("");
+ $("#resultsSubtitle").textContent=items.length+" passende "+(items.length===1?"Anzeige":"Anzeigen")+" im lokalen Bestand · "+total+" "+(total===1?"Eintrag":"Einträge")+" in dieser Kategorie deutschlandweit"+(filters.radius?" · Luftlinie zwischen Orts- oder PLZ-Mittelpunkten":"");
+ const pages=Math.max(1,Math.ceil(items.length/resultPageSize));
+ resultPage=Math.min(resultPage,pages);loadedThrough=Math.min(Math.max(resultPage,loadedThrough),pages);
+ const start=(resultPage-1)*resultPageSize,end=Math.min(loadedThrough*resultPageSize,items.length);
+ $("#results").innerHTML=items.length?items.slice(start,end).map(card).join(""):'<div class="empty"><h3>Dein Suchprofil ist bereit</h3><p>Keine passenden Einträge im lokalen Datenbestand. Für diese Region oder Preisspanne kannst du die Originalportale mit dem Suchprofil öffnen. Weitere Inserate erscheinen nach dem Import eines autorisierten Datenfeeds.</p><button class="secondary" id="emptyReset">Filter zurücksetzen</button><button class="secondary" id="emptyPortals">Portalangebote suchen</button></div>';
+ renderPagination(items.length,start,end,pages);
+ renderSimilar(items,loadedThrough===pages);
  renderPortals();updateCounts();
+}
+function renderPagination(count,start,end,pages){
+ if(!count)return;
+ const visible=[...new Set([1,resultPage-1,resultPage,resultPage+1,loadedThrough,pages])].filter(n=>n>=1&&n<=pages).sort((a,b)=>a-b);
+ const button=(page,text,disabled=false,current=false)=>`<button type="button" class="${current?'selected':''}" data-result-page="${page}" ${disabled?'disabled':''} ${current?'aria-current="page"':''}>${text}</button>`;
+ $("#resultPagination").innerHTML=`<div class="pagination-info">${start+1}–${end} von ${count} Anzeigen</div><div class="pagination-links">${button(resultPage-1,'‹ Zurück',resultPage===1)}${visible.map((page,i)=>(i&&page-visible[i-1]>1?'<span>…</span>':'')+button(page,page,false,page===resultPage)).join('')}${button(resultPage+1,'Weiter ›',resultPage===pages)}</div>${loadedThrough<pages?'<button type="button" class="primary pagination-more" data-result-more>Weitere Anzeigen laden</button>':'<p class="pagination-end">Alle passenden lokalen Anzeigen geladen.</p>'}`;
+}
+function renderSimilar(items,atEnd){
+ if(!atEnd||!filters.location||filters.place.error)return;
+ const ids=new Set(items.map(o=>o.id));
+ const alternatives=sorted(all().filter(o=>!ids.has(o.id)&&matches(o,true)));
+ if(!alternatives.length)return;
+ const visible=alternatives.slice(0,similarPage*resultPageSize);
+ $("#similarResults").innerHTML=`<div class="similar-heading"><h2>Ähnliche Anzeigen in anderen Orten</h2><p>Gleiche Suchkriterien, außerhalb des gewählten Orts oder Umkreises.</p></div>${visible.length?'<div class="list-grid">'+visible.map(card).join("")+'</div>':''}${visible.length<alternatives.length?`<button type="button" class="secondary pagination-more" data-similar-more>${visible.length?'Weitere ähnliche Anzeigen laden':'Ähnliche Anzeigen anzeigen'}</button>`:`<p class="pagination-end">${visible.length} ähnliche Anzeigen geladen.</p>`}`;
 }
 function renderSaved(){const items=all().filter(o=>saved.has(o.id));$("#savedResults").innerHTML=items.length?items.map(card).join(""):'<div class="empty"><h3>Deine Merkliste ist leer</h3><p>Speichere interessante Angebote mit dem Herzsymbol.</p><button class="primary" data-view="search">Zur Suche</button></div>'}
 function compareRows(items){
@@ -104,18 +164,87 @@ function compareRows(items){
  ];
  return '<div class="compare-table-wrap"><table class="compare-table"><thead><tr><th>Merkmal</th>'+items.map(o=>'<th>'+esc(o.title)+'<strong>'+fmt(o.price)+esc(priceLabel(o))+'</strong><button class="text-btn" data-compare="'+esc(o.id)+'">Entfernen</button></th>').join("")+'</tr></thead><tbody>'+rows.map(([name,render])=>'<tr><td>'+esc(name)+'</td>'+items.map(o=>'<td>'+render(o)+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>'
 }
-function renderCompare(){const items=all().filter(o=>compared.has(o.id));$("#compareContent").innerHTML=items.length?'<div class="notice"><span class="notice-icon">i</span><div>Rate ist nur das Modell aus Zins + Anfangstilgung; laufende Betriebskosten und Sanierung sind nicht enthalten. Fehlende Angaben sind nicht null Euro.</div></div>'+compareRows(items):'<div class="empty"><h3>Noch keine Immobilien ausgewählt</h3><p>Wähle bei einem Angebot „+ Vergleich“ aus. Du kannst bis zu vier Objekte nebeneinander prüfen.</p><button class="primary" data-view="search">Zur Suche</button></div>'}
+const comparePreferences={priority:"budget",monthlyBudget:"",people:"",minArea:""};
+const compareKnown=value=>typeof value==="number"&&Number.isFinite(value)&&value>=0;
+function comparisonMetrics(o){
+ const cost=o.price;
+ const monthly=o.transaction==="rent"?(compareKnown(o.warm)?o.warm+(compareKnown(o.parking)?o.parking:0):null):o.transaction==="buy"&&compareKnown(o.price)&&compareKnown(o.fee)?rate(o.price)+o.fee:null;
+ const unit=compareKnown(o.price)&&o.area>0?o.price/o.area:null;
+ const energy=["A+","A","B","C","D","E","F","G","H"].indexOf(o.energy);
+ const missing=[o.price,o.area,o.rooms,o.energy,o.transaction==="rent"?o.warm:o.fee].filter(v=>v==null||v==="").length;
+ return {cost,monthly,unit,energy:energy<0?null:energy,missing};
+}
+function comparisonGroups(items){
+ const result=[];
+ for(const [key,title] of [["rent","Miete"],["buy","Kauf"],["business","Unternehmensübernahme"]]){
+  const rows=items.filter(o=>o.transaction===key).map(o=>({o,...comparisonMetrics(o)}));
+  if(rows.length)result.push({key,title,rows});
+ }
+ return result;
+}
+function comparisonChart(rows,title,read,format){
+ const values=rows.map(read),max=Math.max(1,...values.filter(compareKnown));
+ return `<section class="comparison-chart"><h3>${esc(title)}</h3>${rows.map((r,i)=>{
+  const v=values[i],known=compareKnown(v);
+  return `<div class="comparison-chart-row"><div><span class="comparison-dot comparison-color-${i}"></span><span>${esc(r.o.title)}</span><strong>${known?esc(format(v)):"Offen"}</strong></div><div class="comparison-track" aria-hidden="true">${known?`<span class="comparison-color-${i}" style="width:${v/max*100}%"></span>`:'<span class="comparison-unknown"></span>'}</div></div>`;
+ }).join("")}</section>`;
+}
+function comparisonPriority(row,priority){
+ const {o}=row;
+ if(priority==="space")return o.area>0?-o.area:null;
+ if(priority==="energy")return row.energy;
+ if(priority==="certainty")return row.missing;
+ return compareKnown(row.monthly)?row.monthly:null;
+}
+function comparisonRecommendation(group){
+ const p=comparePreferences,rows=group.rows;
+ const eligible=rows.filter(r=>!r.o.archived&&(!p.monthlyBudget||compareKnown(r.monthly)&&r.monthly<=Number(p.monthlyBudget))&&(!p.minArea||compareKnown(r.o.area)&&r.o.area>=Number(p.minArea))&&(!p.people||compareKnown(r.o.rooms)&&r.o.rooms>=Number(p.people)));
+ const ranked=eligible.filter(r=>comparisonPriority(r,p.priority)!=null).sort((a,b)=>comparisonPriority(a,p.priority)-comparisonPriority(b,p.priority));
+ if(!ranked.length)return '<p class="comparison-no-fit">Für diese Priorität und Anforderungen ist kein passender Vergleich mit ausreichend bekannten Daten möglich. Ergänze die offenen Angaben im Originalexposé.</p>';
+ const first=ranked[0],tied=ranked.filter(r=>comparisonPriority(r,p.priority)===comparisonPriority(first,p.priority));
+ const why={budget:()=>fmt(first.monthly)+" monatlich laut den vorliegenden Kostenangaben bzw. dem Kaufmodell",space:()=>num(first.o.area,1)+" m² bekannte Fläche",energy:()=>"Energieklasse "+first.o.energy,certainty:()=>first.missing+" offene Kernangaben"}[p.priority]();
+ const label=tied.length>1?"Gleichauf bei deiner Priorität":ranked.length===1?"Passendes Objekt mit auswertbaren Angaben":"Führend bei deiner Priorität";
+ return `<div class="comparison-pick"><div><span class="eyebrow">${esc(label)}</span><h3>${tied.map(r=>esc(r.o.title)).join(" · ")}</h3><p>${esc(why)}. ${ranked.length} von ${rows.length} ausgewählten Objekten für diese Bewertung auswertbar.</p></div><button class="secondary" data-detail="${esc(first.o.id)}">Objektdetails</button></div>`;
+}
+function comparisonAnalysis(items){
+ const p=comparePreferences;
+ return comparisonGroups(items).map(group=>{
+  const {rows,key,title}=group;
+  const priceTitle=key==="rent"?"Kaltmiete pro Monat":key==="buy"?"Kaufpreis":"Kaufpreis / Ablöse";
+  return `<div class="comparison-group"><div class="comparison-section-title"><h2>${esc(title)} · Entscheidungshilfe</h2><span>${rows.length} ${rows.length===1?"Objekt":"Objekte"}</span></div>${comparisonRecommendation(group)}
+   <div class="comparison-charts">${comparisonChart(rows,priceTitle,r=>r.cost,v=>fmt(v))}${key!=="business"?comparisonChart(rows,key==="rent"?"Warmmiete inkl. bekanntem Stellplatz":"Modellrate + bekanntes Hausgeld",r=>r.monthly,v=>fmt(v)):""}${comparisonChart(rows,"Preis je m²",r=>r.unit,v=>fmt(v,2)+"/m²")}${comparisonChart(rows,"Wohn- / Nutzfläche",r=>r.o.area,v=>num(v,1)+" m²")}</div>
+   <p class="inline-note">Miete und Kauf werden getrennt ausgewertet. Fehlende Angaben erscheinen als offen. Beim Kauf enthält das Monatsmodell 4,99 % Sollzins und 2 % Anfangstilgung; weitere Kosten und Eigenkapital sind gesondert zu prüfen.</p>
+   <div class="comparison-cards">${rows.map((r,i)=>{
+    const o=r.o,region=REGIONS[o.city];
+    const fit=[];
+    if(p.monthlyBudget)fit.push(compareKnown(r.monthly)?(r.monthly<=Number(p.monthlyBudget)?"Monatsbudget eingehalten":"Monatsbudget um "+fmt(r.monthly-Number(p.monthlyBudget))+" überschritten"):"Monatliche Gesamtkosten offen");
+    if(p.minArea)fit.push(compareKnown(o.area)?(o.area>=Number(p.minArea)?"Gewünschte Fläche erreicht":"Gewünschte Fläche unterschritten"):"Wohnfläche offen");
+    if(p.people)fit.push(compareKnown(o.rooms)?(o.rooms>=Number(p.people)?"Zimmerwunsch erfüllt":"Zu wenige Zimmer"):"Zimmeranzahl offen");
+    const cheaper=rows.filter(x=>x!==r&&compareKnown(x.cost));
+    const difference=compareKnown(r.cost)&&cheaper.length?r.cost-Math.min(...cheaper.map(x=>x.cost)):null;
+    const positives=[...o.pros,...(difference!=null&&difference<0?["Günstigster bekannter Angebotspreis in dieser Auswahl"]:[])];
+    const negatives=[...o.cons,...(difference>0?[fmt(difference)+" teurer als das günstigste andere Angebot"+(key==="rent"?" pro Monat":"")]:[]),...(o.archived?["Archiviert: Verfügbarkeit prüfen"]:[])];
+    return `<article class="panel comparison-card"><div class="comparison-card-head"><span class="comparison-dot comparison-color-${i}"></span><div><h3>${esc(o.title)}</h3><small>${esc(o.zip+" "+o.city)}</small></div></div><div class="comparison-card-kpis"><div><small>${esc(priceTitle)}</small><strong>${fmt(r.cost)}</strong></div><div><small>Energieklasse</small><strong>${esc(o.energy||"Offen")}</strong></div></div>${fit.length?`<h4>Deine Anforderungen</h4><ul class="comparison-list">${fit.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:""}<h4>Was dafür spricht</h4>${positives.length?positives.map(x=>point(x)).join(""):'<p class="inline-note">Keine konkreten Vorteile dokumentiert.</p>'}<h4>Was du abwägen solltest</h4>${negatives.length?negatives.map(x=>point(x,true)).join(""):'<p class="inline-note">Weitere Risiken beim Anbieter klären.</p>'}<h4>Standort &amp; Alltag</h4><p>${esc(region?.summary||"Konkrete Mikrolage, Arbeitswege, Einkauf und Lärm vor Ort prüfen.")}</p>${r.missing?`<p class="comparison-missing">${r.missing} von 5 Kernangaben offen. Vor einer Entscheidung nachfragen.</p>`:""}<button class="secondary" data-detail="${esc(o.id)}">Details, Kosten &amp; Risiken</button></article>`;
+   }).join("")}</div></div>`;
+ }).join("");
+}
+function compareControls(){
+ const p=comparePreferences;
+ return `<section class="panel comparison-controls"><div><h2>Was ist dir wichtig?</h2><p>Setze deine Prioritäten und vergleiche die Objekte aus deiner Perspektive.</p></div><div class="comparison-inputs"><label>Priorität<select data-comparison="priority">${Object.entries({budget:"Monatliche Kosten",space:"Mehr Platz",energy:"Energieeffizienz",certainty:"Vollständige Angaben"}).map(([value,label])=>`<option value="${value}" ${p.priority===value?"selected":""}>${label}</option>`).join("")}</select></label><label>Monatsbudget (€)<input data-comparison="monthlyBudget" type="number" min="0" value="${esc(p.monthlyBudget)}" placeholder="Optional"></label><label>Zimmer mindestens<input data-comparison="people" type="number" min="1" step="1" value="${esc(p.people)}" placeholder="Optional"></label><label>Fläche mindestens (m²)<input data-comparison="minArea" type="number" min="0" value="${esc(p.minArea)}" placeholder="Optional"></label></div></section><div id="comparisonAnalysis"></div>`;
+}
+
+function renderCompare(){const items=all().filter(o=>compared.has(o.id));$("#compareContent").innerHTML=items.length?'<div class="notice"><span class="notice-icon">i</span><div>Rate ist nur das Modell aus Zins + Anfangstilgung; laufende Betriebskosten und Sanierung sind nicht enthalten. Fehlende Angaben sind nicht null Euro.</div></div>'+compareControls()+'<h2 class="comparison-table-title">Alle Objektdaten im Detail</h2>'+compareRows(items):'<div class="empty"><h3>Noch keine Immobilien ausgewählt</h3><p>Wähle bei einem Angebot „+ Vergleich“ aus. Du kannst bis zu vier Objekte nebeneinander prüfen.</p><button class="primary" data-view="search">Zur Suche</button></div>';if(items.length){$("#comparisonAnalysis").innerHTML=comparisonAnalysis(items);for(const field of $$("[data-comparison]"))field.addEventListener("input",()=>{comparePreferences[field.dataset.comparison]=field.value;$("#comparisonAnalysis").innerHTML=comparisonAnalysis(items)})}}
 function setView(next,options={}){
  view=next;$(".compare-dock").classList.toggle("hidden",next==="compare"||!compared.size);
  $$(".view").forEach(el=>el.classList.toggle("hidden",el.id!==next+"Page"));$$(".nav-link").forEach(b=>b.classList.toggle("active",b.dataset.view===next));
- if(next==="saved")renderSaved();else if(next==="compare")renderCompare();else if(next==="calculator")renderMiniCalc(options.calcMode??"buy",options.property);else if(next==="valuation"){}else renderResults();
+ if(next==="desk")Desk.open();else if(next==="saved")renderSaved();else if(next==="compare")renderCompare();else if(next==="calculator")renderMiniCalc(options.calcMode??"buy",options.property);else if(next==="valuation"){if(!$("#valueCity").value)$("#valueCity").value=$("#location").value;regionalMarket()}else renderResults();
  updateCounts();if(!options.noScroll)window.scrollTo({top:0,behavior:"instant"});
 }
 function refresh(){if(view==="search")renderResults();if(view==="saved")renderSaved();if(view==="compare")renderCompare();if($("#detailDialog").open&&selectedDetail)renderDetail(byId(selectedDetail),true);updateCounts()}
 function toggleSave(id){if(!byId(id))return;if(saved.has(id)){saved.delete(id);toast("Aus der Merkliste entfernt")}else{saved.add(id);toast("In der Merkliste gespeichert")}save("saved",[...saved]);refresh()}
 function toggleCompare(id){if(!byId(id))return;if(compared.has(id))compared.delete(id);else{if(compared.size>=4){toast("Maximal vier Objekte vergleichen.");return}compared.add(id)}save("compare",[...compared]);refresh()}
-function resetFilters(keepLocation=false){if(!keepLocation)$("#location").value="";$("#type").value="";$("#budget").value="";$("#rooms").value="";$("#area").value="";$("#fee").value="";$("#transaction").value="";$("#energy").value="";$("#noCommission").checked=false;$("#knownPrice").checked=false;$("#excludeArchived").checked=true;$("#sort").value="relevance";renderResults()}
-function changeMode(next){if(!modes[next])return;mode=next;filters.type="";$("#budget").value="";$("#rooms").value="";$("#fee").value="";$("#transaction").value="";$("#energy").value="";$("#noCommission").checked=false;$("#area").value="";syncMode();renderResults()}
+function resetFilters(keepLocation=false){if(!keepLocation){$("#location").value="";$("#radius").value="";manualLocation()}$("#type").value="";$("#budget").value="";$("#minPrice").value="";$("#sourceFilter").value="";$("#freshOnly").checked=false;$("#rooms").value="";$("#area").value="";$("#fee").value="";$("#transaction").value="";$("#energy").value="";$("#noCommission").checked=false;$("#knownPrice").checked=false;$("#excludeArchived").checked=true;$("#sort").value="relevance";renderResults()}
+function changeMode(next){if(!modes[next])return;mode=next;filters.type="";$("#budget").value="";$("#minPrice").value="";$("#sourceFilter").value="";$("#freshOnly").checked=false;$("#rooms").value="";$("#fee").value="";$("#transaction").value="";$("#energy").value="";$("#noCommission").checked=false;$("#area").value="";syncMode();renderResults()}
 function checkList(o){
  const common=["Originalexposé, Preis, Verfügbarkeit und Adresse bestätigen","Grundriss, genehmigte Fläche und Zustand prüfen","Energieausweis, Heizung, laufende Kosten und Versicherung klären"];
  if(o.transaction==="business")return ["Verkaufsumfang: Anteile, einzelne Vermögenswerte, Immobilien?","Jahresabschlüsse, BWA, nachhaltigen Gewinn und Verbindlichkeiten prüfen","Kaufpreis, Inventar und Warenbestand separat bewerten","Personal, Lieferverträge, Konzession und Genehmigungen prüfen","Vermietervertrag, Zustimmung, Restlaufzeit und Verlängerungsoptionen prüfen","Steuer- und Rechtsberatung einholen"];
@@ -148,7 +277,7 @@ function renderDetail(o,keep=false){
  if(keep)$("#detailDialog").scrollTop=oldScroll;
 }
 function openDetail(id){const o=byId(id);if(!o)return;renderDetail(o);$("#detailDialog").showModal();$("#detailDialog").scrollTop=0}
-const defaultCalc={price:279000,state:"Schleswig-Holstein",commission:3.57,notary:2,equity:0,repair:20000,financeRepair:0,zins:4.99,tilgung:2,houseFee:251,other:150,income:0,friendWarm:0,friendCosts:200,vacancy:10,nightPrice:80,nights:0,airCosts:35,airFixed:100,household:0,existingRent:0,living:1800,otherDebt:0,reserve:300,availableCash:0};
+const defaultCalc={price:279000,state:"Schleswig-Holstein",commission:3.57,notary:2,equity:0,repair:20000,financeRepair:0,zins:4.99,tilgung:2,houseFee:251,other:150,income:0,friendWarm:0,friendCosts:200,vacancy:10,nightPrice:80,nights:0,airCosts:35,airFixed:100,household:0,existingRent:0,living:1800,otherDebt:0,reserve:300,availableCash:0,energyArea:0,energyNeed:0,energyPrice:0,upgrade:0,levy:0,recovered:0,years:10,fullTerm1:25,fullTerm2:30};
 let calc={...defaultCalc},calcMode="buy";
 let rentCalc={cold:1380,utilities:300,extra:100,deposit:4140,moving:1500,net:0,increase:2};
 let bizCalc={purchase:50000,fitout:20000,stock:10000,reserve:10000,rent:2500,other:1200,payroll:3500,debt:600,revenue:15000,variable:32,vat:0};
@@ -171,24 +300,27 @@ function calculateMini(){
  $("#miniOutput").innerHTML='<h2>Modell-Cashflow pro Monat</h2><div class="calc-kpi"><small>Vor Steuern und Unternehmerlohn</small><strong>'+fmt(result)+'</strong><small>Rechenbeispiel, kein nachgewiesener Gewinn</small></div><table class="calc-result-table"><tbody>'+row("Erforderliches Startkapital (Modell)",n("purchase")+n("fitout")+n("stock")+n("reserve"))+row("Nettoumsatz",n("revenue"))+row("Variable Kosten",n("revenue")*variable)+row("Deckungsbeitrag",contribution)+row("Fixkosten inkl. Kreditdienst",fixed)+row("Break-even-Umsatz / Monat",breakeven)+row("Cashflow bei 20 % Umsatzrückgang",n("revenue")*.8*(1-variable)-fixed)+'</tbody></table><p class="calc-note">Keine Ertragswertberechnung. Prüfe Jahresabschlüsse, BWA, Mietvertrag, Personal, Genehmigungen und tatsächliche Liquiditätsplanung.</p>';
  }
 }
-function calcField(key,label,step=1,help=""){return '<label><span>'+esc(label)+'</span><input data-calc="'+key+'" min="0" '+(key==="nights"?'max="30"':["vacancy","airCosts"].includes(key)?'max="100"':'')+' type="number" step="'+step+'" value="'+esc(calc[key])+'">'+(help?'<small>'+esc(help)+'</small>':'')+'</label>'}
+function calcField(key,label,step=1,help=""){return '<label><span>'+esc(label)+'</span><input data-calc="'+key+'" min="'+(["years","fullTerm1","fullTerm2"].includes(key)?1:0)+'" '+(["years","fullTerm1","fullTerm2"].includes(key)?'max="50"':key==="nights"?'max="30"':["vacancy","airCosts"].includes(key)?'max="100"':'')+' type="number" step="'+step+'" value="'+esc(calc[key])+'">'+(help?'<small>'+esc(help)+'</small>':'')+'</label>'}
 function renderCalculator(prop){
  calcMode="buy";$$("[data-calc-mode]").forEach(b=>b.classList.toggle("active",b.dataset.calcMode==="buy"));
- if(prop){calc={...defaultCalc,price:prop.price??0,state:prop.state??defaultCalc.state,commission:prop.commission??0,houseFee:prop.fee??0};calc.selected=prop.title+(prop.price==null?" · Preis offen, bitte ergänzen":"");calc.unknownCommission=prop.commission==null;calc.unknownFee=prop.fee==null}
- $("#calculatorContent").innerHTML='<div class="calc-layout"><div class="panel"><h2>Deine Finanzierung</h2>'+(calc.selected?'<div class="state-banner"><strong>'+esc(calc.selected)+'</strong> · Objekt übernommen'+(calc.unknownCommission?" · Courtage offen (0 als Platzhalter)":"")+(calc.unknownFee?" · Hausgeld offen (0 als Platzhalter)":"")+'</div>':'')+'<div class="calc-fields">'+calcField("price","Kaufpreis (€)")+'<label><span>Bundesland</span><select data-calc="state">'+Object.entries(STATES).map(([k,v])=>'<option value="'+esc(k)+'" '+(calc.state===k?"selected":"")+'>'+esc(k)+' · '+num(v,1)+' %</option>').join("")+'</select></label>'+calcField("commission","Käufercourtage (%)",.01)+calcField("notary","Notar & Grundbuch (%)",.1,"Pauschales Rechenmodell")+calcField("repair","Sanierungsbudget (€)",1000)+calcField("financeRepair","Davon mitfinanziert (€)",1000,"Maximal Sanierungsbudget")+calcField("equity","Eigenkapital auf Kaufpreis (€)",1000,"Nebenkosten separat")+calcField("zins","Sollzins (%)",.01)+calcField("tilgung","Anfangstilgung (%)",.1)+calcField("houseFee","Hausgeld (€ / Monat)")+calcField("other","Weitere laufende Kosten (€ / Monat)",10,"Nicht doppelt mit Hausgeld zählen")+calcField("household","Haushaltsnetto (€ / Monat)",100)+calcField("existingRent","Weiterlaufende eigene Miete (€)",50)+calcField("living","Lebenshaltung und Fixkosten (€)",50,"Ohne Wohnkosten und Kredite")+calcField("otherDebt","Weitere Kreditraten (€)",50)+calcField("reserve","Monatlicher Sicherheitspuffer (€)",50)+calcField("availableCash","Verfügbare Ersparnisse (€)",1000,"Nur für diesen Kauf verfügbares Kapital")+'</div><h3>Vermietung – optional</h3><div class="calc-fields">'+calcField("income","Andere Kaltmieten (€ / Monat)",50)+calcField("friendWarm","Warmmiete Freund / Einheit (€)",50)+calcField("friendCosts","Davon Betriebskosten (€)",10)+calcField("vacancy","Abschlag für Mietausfall (%)",1)+'</div><h3>Airbnb-Stresstest – optional</h3><p class="inline-note">Nur rechtlich zulässige, separate Einheit. Keine Doppelzählung mit Langzeitmieten. Voreinstellung: keine Einnahmen.</p><div class="calc-fields">'+calcField("nightPrice","Preis je Nacht (€)",5)+calcField("nights","Gebuchte Nächte / Monat",1)+calcField("airCosts","Variable Kosten (%)",1)+calcField("airFixed","Zusätzliche Fixkosten (€)",10)+'</div><p class="calc-note">Mieteinnahmen sind nicht garantiert. Bitte bei Mietobjekten keine Kaufrechnung verwenden; eine Betriebsübernahme erfordert eine separate Unternehmensbewertung.</p></div><div><div class="panel" id="calcOutput"></div><div class="panel" style="margin-top:20px"><h2>Wertentwicklung: Szenarien</h2><div id="valueOutput"></div><p class="calc-note">10-Jahres-Stresstest auf Kaufpreis, nominal, ohne Sanierung, Inflation, Tilgung, Verkaufs- und Steuerkosten; keine Prognose.</p></div><div class="panel" style="margin-top:20px"><h2>Finanzierungspartner</h2><div id="providerOutput"></div><h3>Was Banken zusätzlich prüfen</h3><p class="inline-note">Eigenkapital, Einkommen, Bonität, weitere Kredite und Objektwert. Eine 100-%-Finanzierung des Kaufpreises ist nur ein Modell, keine Zusage.</p><p class="inline-note">Zinsbindung/Restschuld und mögliche Anschlussfinanzierung beachten. Keine individuelle Finanzberatung.</p></div></div></div>';
+ if(prop){calc={...defaultCalc,energyArea:prop.area??0,energyClass:prop.energy,price:prop.price??0,state:prop.state??defaultCalc.state,commission:prop.commission??0,houseFee:prop.fee??0};calc.selected=prop.title+(prop.price==null?" · Preis offen, bitte ergänzen":"");calc.unknownCommission=prop.commission==null;calc.unknownFee=prop.fee==null}
+ $("#calculatorContent").innerHTML='<div class="calc-layout"><div class="panel"><h2>Deine Finanzierung</h2>'+(calc.selected?'<div class="state-banner"><strong>'+esc(calc.selected)+'</strong> · Objekt übernommen'+(calc.unknownCommission?" · Courtage offen (0 als Platzhalter)":"")+(calc.unknownFee?" · Hausgeld offen (0 als Platzhalter)":"")+'</div>':'')+'<div class="calc-fields">'+calcField("price","Kaufpreis (€)")+'<label><span>Bundesland</span><select data-calc="state">'+Object.entries(STATES).map(([k,v])=>'<option value="'+esc(k)+'" '+(calc.state===k?"selected":"")+'>'+esc(k)+' · '+num(v,1)+' %</option>').join("")+'</select></label>'+calcField("commission","Käufercourtage (%)",.01)+calcField("notary","Notar & Grundbuch (%)",.1,"Pauschales Rechenmodell")+calcField("repair","Sonstige Sanierung (€)",1000)+calcField("upgrade","Energetische Maßnahmen (€)",500,"Nicht im übrigen Budget erfassen")+calcField("levy","WEG-Sonderumlage (€)",100,"Einmalig aus Eigenmitteln")+calcField("financeRepair","Davon mitfinanziert (€)",1000,"Maximal Sanierungsbudget")+calcField("equity","Eigenkapital auf Kaufpreis (€)",1000,"Nebenkosten separat")+calcField("zins","Sollzins (%)",.01)+calcField("tilgung","Anfangstilgung (%)",.1)+calcField("years","Analysezeitraum (Jahre)")+calcField("fullTerm1","Volltilgung – Laufzeit 1 (Jahre)")+calcField("fullTerm2","Volltilgung – Laufzeit 2 (Jahre)")+calcField("houseFee","Hausgeld inklusive Rücklage (€ / Monat)")+calcField("recovered","Davon erstattet (€ / Monat)",1,"Nur bei Vermietung, nicht doppelt als Miete erfassen")+calcField("energyArea","Energiebezugsfläche (m²)",1,"Fläche laut Ausweis prüfen · Klasse "+(calc.energyClass||"offen"))+calcField("energyNeed","Endenergie (kWh/m² im Jahr)",1,"Nur separat bezahlte Energie eintragen")+calcField("energyPrice","Arbeitspreis (€/kWh)",.01,"Ohne Grundpreis, nicht doppelt im Hausgeld zählen")+calcField("other","Weitere laufende Kosten (€ / Monat)",10,"Nicht doppelt mit Hausgeld zählen")+calcField("household","Haushaltsnetto (€ / Monat)",100)+calcField("existingRent","Weiterlaufende eigene Miete (€)",50)+calcField("living","Lebenshaltung und Fixkosten (€)",50,"Ohne Wohnkosten und Kredite")+calcField("otherDebt","Weitere Kreditraten (€)",50)+calcField("reserve","Monatlicher Sicherheitspuffer (€)",50)+calcField("availableCash","Verfügbare Ersparnisse (€)",1000,"Nur für diesen Kauf verfügbares Kapital")+'</div><h3>Vermietung – optional</h3><div class="calc-fields">'+calcField("income","Andere Kaltmieten (€ / Monat)",50)+calcField("friendWarm","Warmmiete Freund / Einheit (€)",50)+calcField("friendCosts","Davon Betriebskosten (€)",10)+calcField("vacancy","Abschlag für Mietausfall (%)",1)+'</div><h3>Airbnb-Stresstest – optional</h3><p class="inline-note">Nur rechtlich zulässige, separate Einheit. Keine Doppelzählung mit Langzeitmieten. Voreinstellung: keine Einnahmen.</p><div class="calc-fields">'+calcField("nightPrice","Preis je Nacht (€)",5)+calcField("nights","Gebuchte Nächte / Monat",1)+calcField("airCosts","Variable Kosten (%)",1)+calcField("airFixed","Zusätzliche Fixkosten (€)",10)+'</div><p class="calc-note">Mieteinnahmen sind nicht garantiert. Bitte bei Mietobjekten keine Kaufrechnung verwenden; eine Betriebsübernahme erfordert eine separate Unternehmensbewertung.</p></div><div><div class="panel" id="calcOutput"></div><div class="panel" style="margin-top:20px"><h2>Wertentwicklung: Szenarien</h2><div id="valueOutput"></div><p class="calc-note">Stresstest auf Kaufpreis im gewählten Analysezeitraum, nominal, ohne Sanierung, Inflation, Tilgung, Verkaufs- und Steuerkosten; keine Prognose.</p></div><div class="panel" style="margin-top:20px"><h2>Finanzierungspartner</h2><div id="providerOutput"></div><h3>Was Banken zusätzlich prüfen</h3><p class="inline-note">Eigenkapital, Einkommen, Bonität, weitere Kredite und Objektwert. Eine 100-%-Finanzierung des Kaufpreises ist nur ein Modell, keine Zusage.</p><p class="inline-note">Zinsbindung/Restschuld und mögliche Anschlussfinanzierung beachten. Keine individuelle Finanzberatung.</p></div></div></div>';
+ if(typeof UsageForecast!=="undefined"){$("#calculatorContent").insertAdjacentHTML("beforeend",UsageForecast.markup());UsageForecast.bind();}
  calculate();
 }
 function calculate(){
- const n=k=>Math.max(0,Number(calc[k])||0),p=n("price"),eq=Math.min(p,n("equity")),repair=n("repair"),repairFin=Math.min(repair,n("financeRepair")),debt=p-eq+repairFin,taxP=STATES[calc.state]??0,steuer=p*taxP/100,notar=p*n("notary")/100,broker=p*n("commission")/100,fees=steuer+notar+broker,cash=eq+fees+repair-repairFin,rateP=rate(debt,n("zins"),n("tilgung")),housing=n("houseFee")+n("other")+rateP,friend=Math.max(0,n("friendWarm")-n("friendCosts")),rent=(n("income")+friend)*(1-Math.min(100,n("vacancy"))/100),nights=Math.min(30,n("nights")),gross=nights*n("nightPrice"),air=nights?gross*(1-Math.min(100,n("airCosts"))/100)-n("airFixed"):0,after=housing-rent-air,transition=after+n("existingRent"),remaining=n("household")-transition,withoutAir=housing-rent+n("existingRent"),rest=n("household")-withoutAir;
+ const n=k=>Math.max(0,Number(calc[k])||0),p=n("price"),eq=Math.min(p,n("equity")),repair=n("repair")+n("upgrade"),repairFin=Math.min(repair,n("financeRepair")),debt=p-eq+repairFin,taxP=STATES[calc.state]??0,steuer=p*taxP/100,notar=p*n("notary")/100,broker=p*n("commission")/100,fees=steuer+notar+broker,cash=eq+fees+repair-repairFin+n("levy"),rateP=rate(debt,n("zins"),n("tilgung")),energy=n("energyArea")*n("energyNeed")*n("energyPrice")/12,recovered=Math.min(n("houseFee"),n("recovered")),running=n("houseFee")+n("other")+energy,housing=running+rateP,friend=Math.max(0,n("friendWarm")-n("friendCosts")),rent=(n("income")+friend+recovered)*(1-Math.min(100,n("vacancy"))/100),nights=Math.min(30,n("nights")),gross=nights*n("nightPrice"),air=nights?gross*(1-Math.min(100,n("airCosts"))/100)-n("airFixed"):0,after=housing-rent-air,transition=after+n("existingRent"),remaining=n("household")-transition,withoutAir=housing-rent+n("existingRent"),rest=n("household")-withoutAir;
  const row=(l,v,cls="")=>'<tr class="'+cls+'"><td>'+esc(l)+'</td><td>'+esc(v)+'</td></tr>';
+ const years=validYears(calc.years,10),term1=validYears(calc.fullTerm1,25),term2=validYears(calc.fullTerm2,30);
  const amort=(years)=>{const i=n("zins")/1200;return i===0?debt/(years*12):debt*i/(1-(1+i)**(-years*12))};
  const ratio=housing>0?Math.max(0,Math.min(100,rateP/housing*100)):0;
- $("#calcOutput").innerHTML='<h2>Deine Modellrechnung</h2><div class="calc-kpi"><small>Monatliche Belastung vor Mieteinnahmen</small><strong>'+fmt(housing)+'</strong><small>Kreditrate '+fmt(rateP)+' + laufende Kosten '+fmt(n("houseFee")+n("other"))+'</small></div><div class="mini-bar"><span style="width:'+ratio+'%;background:#16745e"></span><span style="width:'+(100-ratio)+'%;background:#b4d8c0"></span></div><div class="bar-legend"><span style="--bar:#16745e">Kreditrate</span><span style="--bar:#b4d8c0">Eigentümerkosten</span></div><table class="calc-result-table"><tbody>'+[
- row("Grunderwerbsteuer ("+num(taxP,1)+" %)",fmt(steuer)),row("Notar & Grundbuch",fmt(notar)),row("Courtage",fmt(broker)),row("Kaufnebenkosten gesamt",fmt(fees),"total"),row("Gesamter Kapitalbedarf inkl. Sanierung",fmt(p+fees+repair),"total"),row("Erforderliche Eigenmittel (Modell)",fmt(cash),"total"),row("Darlehen",fmt(debt)),row("Mietbeitrag nach Abschlag",fmt(rent)),row("Airbnb-Beitrag (vor Steuer)",fmt(air)),row("Monatlich nach Vermietung",fmt(after),"total"),row("Mit weiterlaufender eigener Miete",fmt(transition),"total"),row("Ohne Airbnb, inkl. eigener Miete",fmt(withoutAir)),row("Verbleibendes Netto nach Wohnkosten",n("household")>0?fmt(remaining):"Einkommen ergänzen","total"),row("Rest ohne Airbnb",n("household")>0?fmt(rest):"Offen")
- ].join("")+'</tbody></table><h3>Weitere Finanzierungsszenarien</h3><div class="scenario-grid"><div class="scenario"><small>4 % Zins + '+num(n("tilgung"),1)+' %</small><strong>'+fmt(rate(debt,4,n("tilgung")))+'</strong><small>Kreditrate / Monat</small></div><div class="scenario highlight"><small>'+num(n("zins"),2)+' % + '+num(n("tilgung"),1)+' %</small><strong>'+fmt(rateP)+'</strong><small>Kreditrate / Monat</small></div><div class="scenario"><small>6 % Zins + '+num(n("tilgung"),1)+' %</small><strong>'+fmt(rate(debt,6,n("tilgung")))+'</strong><small>Kreditrate / Monat</small></div></div><table class="calc-result-table"><tbody>'+row("Volltilgung in 25 Jahren",fmt(amort(25)))+row("Volltilgung in 30 Jahren",fmt(amort(30)))+'</tbody></table><p class="calc-note">Volltilger: konstante Sollzinsen für die ganze Laufzeit; real ist Zinsbindung ggf. kürzer. Lebenshaltung, Einkommensteuer, größere Reparaturen, Strom und weitere Kredite ggf. zusätzlich. Negatives Ergebnis bedeutet modellierten Überschuss, keine garantierte Rendite.</p>';
- $("#calcOutput").insertAdjacentHTML("beforeend",investmentModel({debt,rateP,n,rent,housing,repair,total:p+fees+repair}));
- if(typeof renderProviders==="function")renderProviders({debt,p,cash,housing,rest,remaining,available:n("availableCash"),free:n("household")-n("living")-n("otherDebt")-n("reserve")-n("existingRent"),housingCosts:n("houseFee")+n("other"),rateP,rate:n("zins"),repayment:n("tilgung")});
- $("#valueOutput").innerHTML='<div class="scenario-grid"><div class="scenario"><small>−2 % jährlich</small><strong>'+fmt(p*.98**10)+'</strong></div><div class="scenario"><small>0 % jährlich</small><strong>'+fmt(p)+'</strong></div><div class="scenario"><small>+2 % jährlich</small><strong>'+fmt(p*1.02**10)+'</strong></div></div>';
+ $("#calcOutput").innerHTML='<h2>Deine Modellrechnung</h2><div class="calc-kpi"><small>Monatliche Belastung vor Mieteinnahmen</small><strong>'+fmt(housing)+'</strong><small>Kreditrate '+fmt(rateP)+' + laufende Kosten '+fmt(running)+'</small></div><div class="mini-bar"><span style="width:'+ratio+'%;background:#16745e"></span><span style="width:'+(100-ratio)+'%;background:#b4d8c0"></span></div><div class="bar-legend"><span style="--bar:#16745e">Kreditrate</span><span style="--bar:#b4d8c0">Eigentümerkosten</span></div><table class="calc-result-table"><tbody>'+[
+ row("Grunderwerbsteuer ("+num(taxP,1)+" %)",fmt(steuer)),row("Notar & Grundbuch",fmt(notar)),row("Courtage",fmt(broker)),row("Nebenkosten in % des Kaufpreises",p?num(fees/p*100,2)+" %":"Offen"),row("Hausgeld nach Erstattung vor Ausfall / Monat",fmt(n("houseFee")-recovered)),row("Separate Energie / Monat",energy?fmt(energy):"Nicht angesetzt"),row("WEG-Sonderumlage einmalig",fmt(n("levy"))),row("Sanierung einschließlich Energie",fmt(repair)),row("Kaufnebenkosten gesamt",fmt(fees),"total"),row("Gesamter Kapitalbedarf inkl. Sanierung",fmt(p+fees+repair+n("levy")),"total"),row("Erforderliche Eigenmittel (Modell)",fmt(cash),"total"),row("Darlehen",fmt(debt)),row("Mietbeitrag nach Abschlag",fmt(rent)),row("Airbnb-Beitrag (vor Steuer)",fmt(air)),row("Monatlich nach Vermietung",fmt(after),"total"),row("Mit weiterlaufender eigener Miete",fmt(transition),"total"),row("Ohne Airbnb, inkl. eigener Miete",fmt(withoutAir)),row("Verbleibendes Netto nach Wohnkosten",n("household")>0?fmt(remaining):"Einkommen ergänzen","total"),row("Rest ohne Airbnb",n("household")>0?fmt(rest):"Offen")
+ ].join("")+'</tbody></table><h3>Weitere Finanzierungsszenarien</h3><div class="scenario-grid"><div class="scenario"><small>4 % Zins + '+num(n("tilgung"),1)+' %</small><strong>'+fmt(rate(debt,4,n("tilgung")))+'</strong><small>Kreditrate / Monat</small></div><div class="scenario highlight"><small>'+num(n("zins"),2)+' % + '+num(n("tilgung"),1)+' %</small><strong>'+fmt(rateP)+'</strong><small>Kreditrate / Monat</small></div><div class="scenario"><small>6 % Zins + '+num(n("tilgung"),1)+' %</small><strong>'+fmt(rate(debt,6,n("tilgung")))+'</strong><small>Kreditrate / Monat</small></div></div><table class="calc-result-table"><tbody>'+row("Volltilgung in "+term1+" Jahren",fmt(amort(term1)))+row("Volltilgung in "+term2+" Jahren",fmt(amort(term2)))+'</tbody></table><p class="calc-note">Volltilger: konstante Sollzinsen für die ganze Laufzeit; real ist Zinsbindung ggf. kürzer. Lebenshaltung, Einkommensteuer, größere Reparaturen, Strom und weitere Kredite ggf. zusätzlich. Negatives Ergebnis bedeutet modellierten Überschuss, keine garantierte Rendite.</p>';
+ $("#calcOutput").insertAdjacentHTML("beforeend",investmentModel({debt,rateP,n,rent,housing,repair,total:p+fees+repair+n("levy")}));
+ if(typeof UsageForecast!=="undefined")UsageForecast.update({debt,interest:n("zins"),payment:rateP,running,years});
+ if(typeof renderProviders==="function")renderProviders({debt,p,cash,housing,rest,remaining,available:n("availableCash"),free:n("household")-n("living")-n("otherDebt")-n("reserve")-n("existingRent"),housingCosts:running,rateP,rate:n("zins"),repayment:n("tilgung")});
+ $("#valueOutput").innerHTML='<div class="scenario-grid"><div class="scenario"><small>−2 % jährlich</small><strong>'+fmt(p*.98**years)+'</strong></div><div class="scenario"><small>0 % jährlich</small><strong>'+fmt(p)+'</strong></div><div class="scenario"><small>+2 % jährlich</small><strong>'+fmt(p*1.02**years)+'</strong></div></div>';
 }
 document.addEventListener("click",e=>{
  const b=e.target.closest("button,a[data-view]");if(!b)return;
@@ -196,19 +328,51 @@ document.addEventListener("click",e=>{
  if(b.dataset.mode){changeMode(b.dataset.mode);return}
  if(b.dataset.calcMode){renderMiniCalc(b.dataset.calcMode);return}
  if(b.dataset.miniProperty){const o=byId(b.dataset.miniProperty);$("#detailDialog").close();if(o)setView("calculator",{property:o,calcMode:b.dataset.miniMode});return}
- if(b.dataset.city!==undefined){$("#location").value=b.dataset.city;renderResults();$("#resultsAnchor").scrollIntoView({behavior:"smooth"});return}
+ if(b.dataset.city!==undefined){$("#location").value=b.dataset.city;manualLocation();if(!b.dataset.city)$("#radius").value="";renderResults();$("#resultsAnchor").scrollIntoView({behavior:"smooth"});return}
  if(b.dataset.save){toggleSave(b.dataset.save);return}
  if(b.dataset.compare){toggleCompare(b.dataset.compare);return}
  if(b.dataset.detail){openDetail(b.dataset.detail);return}
  if(b.dataset.close){$("#"+b.dataset.close).close();return}
  if(b.dataset.finance){const o=byId(b.dataset.finance);$("#detailDialog").close();if(o)setView("calculator",{property:o});return}
  if(b.id==="resetFilters"||b.id==="emptyReset"){resetFilters();return}
- if(b.id==="emptyPortals"){$("#portalPanel").scrollIntoView({behavior:"smooth"});return}
+ if(b.dataset.resultPage){resultPage=Number(b.dataset.resultPage);loadedThrough=resultPage;renderResults();$("#resultsAnchor").scrollIntoView({behavior:"smooth"});return;}
+ if(b.dataset.resultMore!==undefined){loadedThrough++;renderResults();return;}
+ if(b.dataset.similarMore!==undefined){similarPage++;renderResults();return;}
+ if(b.id==="emptyPortals"){$("#portalPanel").open=true;$("#portalPanel").scrollIntoView({behavior:"smooth"});return}
  if(b.id==="clearCompare"){compared.clear();save("compare",[]);refresh();return}
 });
 $("#searchForm").addEventListener("submit",e=>{e.preventDefault();renderResults();$("#resultsAnchor").scrollIntoView({behavior:"smooth"})});
-["type","budget","transaction","rooms","area","fee","energy","noCommission","knownPrice","excludeArchived","sort"].forEach(id=>$("#"+id).addEventListener("change",renderResults));
+["radius","type","budget","minPrice","sourceFilter","freshOnly","transaction","rooms","area","fee","energy","noCommission","knownPrice","excludeArchived","sort"].forEach(id=>$("#"+id).addEventListener("change",renderResults));
+let requestId=0;
+function manualLocation(){
+ requestId++;
+ $("#geoStatus").textContent="Deutschland · Ort oder PLZ manuell eingeben.";
+}
+function suggestLocations(input){
+ $("#cities").innerHTML=Germany.suggest(input.value).map(v=>'<option value="'+esc(v)+'"></option>').join("");
+}
+$("#location").addEventListener("input",()=>{manualLocation();suggestLocations($("#location"))});
 $("#location").addEventListener("change",renderResults);
+$("#locate").addEventListener("click",()=>{
+ const id=++requestId;
+ const fallback=()=>{
+  if(id!==requestId)return;
+  $("#geoStatus").textContent="Standort nicht verfügbar oder außerhalb Deutschlands. Bitte Ort oder PLZ manuell eingeben.";
+  $("#location").focus?.();
+ };
+ $("#geoStatus").textContent="Standort wird einmalig ermittelt …";
+ try {
+  if(!globalThis.navigator?.geolocation)return fallback();
+  navigator.geolocation.getCurrentPosition(({coords})=>{
+   if(id!==requestId)return;
+   const p=Germany.nearest(coords);
+   if(!p)return fallback();
+   $("#location").value=p[0]+" "+p[1];
+   $("#geoStatus").textContent="Nächster Ort laut Ortsdaten · bitte prüfen. Koordinaten werden nicht gespeichert.";
+   renderResults();
+  },fallback,{timeout:10000,maximumAge:60000,enableHighAccuracy:false});
+ }catch{fallback()}
+});
 $("#copyProfile").addEventListener("click",async()=>{
  try {
    await navigator.clipboard.writeText($("#portalText").dataset.terms);
@@ -235,19 +399,20 @@ function localMarket(o) {
     : '<p>Preisvergleich offen – mindestens drei Vergleichsangebote erforderlich.</p>');
 }
 
+function validYears(value,fallback){const years=Number(value);return Number.isInteger(years)&&years>=1&&years<=50?years:fallback;}
 function investmentModel({debt,rateP,n,rent,housing,repair,total}) {
- const interest = n("zins")/1200;
+ const interest = n("zins")/1200,years=validYears(n("years"),10);
  let balance = debt;
- for(let month=0;month<120;month++) balance=Math.max(0,balance*(1+interest)-rateP);
+ for(let month=0;month<years*12;month++) balance=Math.max(0,balance*(1+interest)-rateP);
  const margin = n("nightPrice")*(1-Math.min(100,n("airCosts"))/100);
  const nightsNeeded = Math.max(0,housing-rent+n("airFixed"));
  const nights = nightsNeeded===0 ? 0 : margin>0 ? Math.ceil(nightsNeeded/margin) : Infinity;
  const stress = housing+debt*2/1200-rent*.8;
  return '<h3>Investition im Stresstest</h3><div class="detail-grid">'+
-   metric("Restschuld nach 10 Jahren",fmt(balance))+
+   metric("Restschuld nach "+years+" Jahren",fmt(balance))+
    metric("Sanierung mit 20 % Puffer",fmt(repair*1.2))+
    metric("Zusätzliche Eigenmittel im Stressfall",fmt(repair*.2))+
-   metric("Mietbeitrag pro Jahr / Gesamtkosten",total>0&&n("price")>0?num(rent*1200/total,2)+" %":"Offen")+
+   metric("Objektüberschuss vor Kredit und Steuern / Jahr",fmt((rent-housing+rateP)*12))+metric("Mietbeitrag inkl. Erstattungen pro Jahr / Gesamtkosten",total>0&&n("price")>0?num(rent*1200/total,2)+" %":"Offen")+
    metric("Monatlicher Fehlbetrag im Stressfall",fmt(Math.max(0,stress)),stress>0)+
    metric("Airbnb zur Kostendeckung / Monat",nights>30?"Nicht erreichbar":nights+" Nächte",nights>30)+
    '</div><p class="inline-note">Restschuld bei konstanter Rate und konstantem Zins. Stressfall ab Kauf mit 2 Prozentpunkten mehr Zins, 20 % weniger Mietbeitrag und ohne Airbnb. Sanierungspuffer einmalig separat. Airbnb deckt im Basismodell die verbleibenden Objektkosten inklusive Kreditrate und Zusatzkosten bei maximal 30 Nächten. Vor Steuern, ohne private Ausgaben.</p>';
