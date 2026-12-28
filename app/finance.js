@@ -92,3 +92,4 @@ for(const id of ["valueCity","valueType","valueArea","valuePrice","plot","brw","
   regionalMarket();
  });
 }
+

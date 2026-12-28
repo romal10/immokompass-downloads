@@ -57,6 +57,7 @@ const UsageForecast=(()=>{
  let lastModel=null;
  function update(model){lastModel=model;render(model);}
  function bind(){const el=document.querySelector('#usageForecast');if(!el)return;el.addEventListener('input',event=>{const input=event.target;if(!input.dataset.forecast||!input.validity.valid)return;inputs[input.dataset.forecast]=input.value;if(lastModel)render(lastModel);});}
- return {simulate,markup,update,bind};
+ function reportRows(){if(!lastModel)return [];const annual=simulate(lastModel,inputs);return [["Jahr","Restschuld","Eigennutzung Cashflow","Vermietung Cashflow","Airbnb Cashflow"],...annual.map(r=>[r.year,r.debt,...[r.own,r.long,r.short].map(s=>s.cash===null?"Offen":s.cash)]),["Annahmen"],...Object.entries(inputs).map(([k,v])=>[k,v===""?"Offen":v])];}
+ return {simulate,markup,update,bind,reportRows};
 })();
 if(typeof module==='object'&&module.exports)module.exports=UsageForecast;

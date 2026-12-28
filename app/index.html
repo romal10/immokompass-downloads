@@ -11,15 +11,15 @@
 <header class="header">
   <div class="wrap nav">
     <a class="brand" href="#" data-view="search" aria-label="ImmoKompass Startseite"><span class="brand-mark"><span></span></span><span>Immo<span class="brand-accent">Kompass</span><small>IMMOBILIEN · GEWERBE</small></span></a>
-    <nav aria-label="Hauptnavigation">
+    <div class="nav-track"><button type="button" class="nav-arrow" id="navPrev" aria-label="Navigation nach links">‹</button><nav aria-label="Hauptnavigation" id="mainNav">
       <button id="deskButton" class="nav-link" data-view="desk">Planung</button>
       <button class="nav-link active" data-view="search">Immobilien finden</button>
       <button class="nav-link" data-view="calculator">Finanzierung</button><button class="nav-link" data-view="valuation">Wertermittlung</button>
       <button class="nav-link" data-view="compare">Vergleichen <span class="nav-count" id="compareCount">0</span></button>
-    </nav>
+    </nav><button type="button" class="nav-arrow" id="navNext" aria-label="Navigation nach rechts">›</button></div>
     <div class="nav-actions">
       <button class="ghost saved-button" data-view="saved"><span aria-hidden="true">♡</span> <span>Merkliste</span> <span class="nav-count" id="savedCount">0</span></button>
-      <a class="secondary" href="https://oregon-idle-exceptions-categories.trycloudflare.com/?account=login" rel="noopener noreferrer">Anmelden</a><a class="primary" href="https://oregon-idle-exceptions-categories.trycloudflare.com/?account=register" rel="noopener noreferrer">Registrieren</a><button class="secondary compact" id="installApp" hidden>App installieren</button>
+      <a class="secondary" href="https://urls-received-friendship-celebs.trycloudflare.com/?account=login" rel="noopener noreferrer">Anmelden</a><a class="primary" href="https://urls-received-friendship-celebs.trycloudflare.com/?account=register" rel="noopener noreferrer">Registrieren</a><button class="secondary compact" id="installApp" hidden>App installieren</button>
     </div>
   </div>
 </header>
@@ -40,7 +40,7 @@
         <button type="button" class="category" data-mode="rent"><span class="tab-icon">⌑</span> Mieten</button>
         <button type="button" class="category" data-mode="commercial"><span class="tab-icon">▥</span> Gewerbe</button>
         <button type="button" class="category" data-mode="business"><span class="tab-icon">▣</span> Unternehmen</button>
-      </div>
+      </div><p id="categoryHint" class="category-hint" aria-live="polite"></p>
       <div class="search-fields">
         <label class="location-field"><span>Stadt oder Postleitzahl</span><input id="location" list="cities" placeholder="z. B. Pinneberg, Hamburg, 25421" autocomplete="postal-code"><datalist id="cities"><option value="Pinneberg"><option value="Clausthal-Zellerfeld"><option value="Hamburg"><option value="Frankfurt am Main"><option value="25421"><option value="38678"><option value="22047"><option value="60486"></datalist></label>
         <label><span>Objektart</span><select id="type"><option value="">Alle Objektarten</option></select></label>
@@ -57,17 +57,17 @@
   <section class="wrap results-layout" id="resultsAnchor">
     <aside class="filters">
       <div class="filter-head"><h2>Filter</h2><button class="text-btn" id="resetFilters">Zurücksetzen</button></div>
-      <div class="filter-group"><label for="minPrice">Preis ab (€)</label><input id="minPrice" type="number" min="0" step="1" placeholder="Kein Mindestpreis"></div><div class="filter-group"><label for="sourceFilter">Anbieter</label><select id="sourceFilter"><option value="">Alle Anbieter</option></select></div><div class="filter-group"><label for="keyword">Stichwörter</label><input id="keyword" type="search" placeholder="z. B. Laden, Café, Lager"></div><div class="filter-group hidden" id="businessFilters"><label for="minRevenue">Jahresumsatz ab (€)</label><input id="minRevenue" type="number" min="0" placeholder="Beliebig"><label for="minProfit">Jahresgewinn ab (€)</label><input id="minProfit" type="number" step="1" placeholder="Beliebig"><label for="maxBusinessRent">Monatsmiete bis (€)</label><input id="maxBusinessRent" type="number" min="0" placeholder="Beliebig"><label for="minEmployees">Mitarbeiter ab</label><input id="minEmployees" type="number" min="0" placeholder="Beliebig"><small>Aktive Kriterien erfordern bekannte Anbieterangaben.</small></div><div class="filter-group" id="transactionFilter"><label for="transaction">Geschäftsart</label><select id="transaction"><option value="">Kauf & Miete</option><option value="buy">Kaufen</option><option value="rent">Mieten</option></select></div>
+      <div class="filter-group"><label for="minPrice">Preis ab (€)</label><input id="minPrice" type="number" min="0" step="1" placeholder="Kein Mindestpreis"></div><div class="filter-group"><label for="sourceFilter">Anbieter</label><select id="sourceFilter"><option value="">Alle Anbieter</option></select></div><div class="filter-group"><label for="keyword">Stichwörter</label><input id="keyword" type="search" placeholder="z. B. Laden, Café, Lager"></div><div class="filter-group hidden" id="businessFilters"><label for="minRevenue">Jahresumsatz ab (€)</label><input id="minRevenue" type="number" min="0" placeholder="Beliebig"><label for="minProfit">Jahresgewinn ab (€)</label><input id="minProfit" type="number" step="1" placeholder="Beliebig"><label for="maxBusinessRent">Monatsmiete bis (€)</label><input id="maxBusinessRent" type="number" min="0" placeholder="Beliebig"><label for="minEmployees">Mitarbeiter ab</label><input id="minEmployees" type="number" min="0" placeholder="Beliebig"><small>Aktive Kriterien erfordern bekannte Anbieterangaben.</small></div><div class="filter-group" id="transactionFilter"><label for="transaction">Geschäftsart</label><select id="transaction"><option value="">Alle Geschäftsarten</option><option value="buy">Kaufen</option><option value="rent">Mieten</option><option value="offer">Konditionen offen</option></select></div>
       <div class="filter-group" id="roomsFilter"><label for="rooms">Zimmer ab</label><select id="rooms"><option value="">Beliebig</option><option value="2">2 Zimmer</option><option value="3">3 Zimmer</option><option value="4">4 Zimmer</option><option value="5">5 Zimmer</option><option value="6">6 Zimmer</option></select></div>
       <div class="filter-group"><label for="area">Fläche ab (m²)</label><input id="area" type="number" min="0" placeholder="Beliebig"></div>
       <div class="filter-group" id="feeFilter"><label for="fee">Hausgeld bis (€ / Monat)</label><input id="fee" type="number" min="0" placeholder="Beliebig"><small>Nur Angebote mit bekanntem Hausgeld.</small></div>
       <div class="filter-group" id="energyFilter"><label for="energy">Energieeffizienz</label><select id="energy"><option value="">Alle Klassen</option><option value="good">A+ bis C</option><option value="medium">D bis E</option><option value="low">F bis H</option></select></div>
       <div class="filter-group"><label class="check-line"><input id="noCommission" type="checkbox"> Nur provisionsfrei (bekannt)</label><label class="check-line"><input id="knownPrice" type="checkbox"> Nur mit Preisangabe</label><label class="check-line"><input id="excludeArchived" type="checkbox" checked> Archivierte ausblenden</label><label class="check-line"><input id="freshOnly" type="checkbox"> Nur aktuell synchronisierte Angebote (7 Tage)</label></div>
-      <div class="filter-tip"><strong>Finanzierung im Blick</strong><p>Ein niedriger Kaufpreis bedeutet nicht automatisch niedrige monatliche Kosten.</p><button class="link-button" data-view="calculator">Finanzierung berechnen</button></div>
+      <div class="filter-apply"><small id="filterSummary" aria-live="polite"></small><button type="button" class="primary" id="applyFilters">Filter anwenden</button></div><div class="filter-tip"><strong>Finanzierung im Blick</strong><p>Ein niedriger Kaufpreis bedeutet nicht automatisch niedrige monatliche Kosten.</p><button class="link-button" data-view="calculator">Finanzierung berechnen</button></div>
     </aside>
     <div class="results-main">
       <div class="results-heading"><div><p class="eyebrow">MARKTÜBERSICHT</p><h2 id="resultsTitle">Immobilien entdecken</h2><p id="resultsSubtitle" role="status"></p></div><label class="sort"><span>Sortieren nach</span><select id="sort"><option value="relevance">Relevanz</option><option value="priceAsc">Preis aufsteigend</option><option value="priceDesc">Preis absteigend</option><option value="area">Größte Fläche</option><option value="monthly">Monatliche Kosten</option></select></label></div>
-      <div class="notice"><span class="notice-icon" aria-hidden="true">i</span><div><strong><span id="feedStatus">Öffentliche Demo ohne Inserate.</span></strong> Suchprofil erstellen und direkt auf den Portalen weitersuchen.</div></div>
+      <div class="notice"><span class="notice-icon" aria-hidden="true">i</span><div><strong><span id="feedStatus">Öffentliche Demo ohne Inserate.</span></strong> Suchprofil erstellen und direkt auf den Portalen weitersuchen.</div></div></div>
       <div id="searchCoverage" class="search-coverage" aria-live="polite"></div><div id="nearbyModes" class="quick-locations"></div><div class="list-grid" id="results"></div><nav id="resultPagination" class="result-pagination" aria-label="Ergebnisseiten"></nav><section id="similarResults"></section>
       <details class="portal-panel" id="portalPanel"><summary>Weitere externe Suchmöglichkeiten</summary><div><p id="portalText"></p><button class="secondary" id="copyProfile">Suchprofil kopieren</button></div><div class="portal-links" id="portalLinks"></div></details>
     </div>

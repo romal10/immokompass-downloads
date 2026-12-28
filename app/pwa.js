@@ -104,7 +104,7 @@ const Reports=(()=>{
   });
  }
  // ASCII PDF structure with WinAnsi hex strings keeps text separate from operators.
- function pdf(rows){
+ function pdf(rows,images=[]){
   const hex=s=>Array.from(s,c=>{const code=c.codePointAt(0);return (c==='€'?128:c==='–'?150:c==='·'?183:code>255?63:code).toString(16).padStart(2,'0')}).join('');
   const lines=rows.flatMap(row=>row.map(v=>typeof v==='number'?v.toLocaleString('de-DE',{maximumFractionDigits:2}):String(v)).join('  |  ').replace(/\s+/g,' ').match(/.{1,134}/gu)||[' ']);
   const objects=['','<< /Type /Catalog /Pages 2 0 R >>','','<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>'];
@@ -114,6 +114,14 @@ const Reports=(()=>{
    pages.push(id+' 0 R');
    const body='BT 0.06 0.27 0.21 rg /F 14 Tf 34 554 Td <'+hex('ImmoKompass   /   '+String(rows[0][0]).slice(0,55)+'   /   '+pages.length)+'> Tj /F 9 Tf 0 -12 Td 14 TL '+lines.slice(i,i+34).map(s=>'T* <'+hex(s)+'> Tj').join(' ')+' ET';
    objects.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Resources << /Font << /F 3 0 R >> >> /Contents '+(id+1)+' 0 R >>','<< /Length '+body.length+' >>\nstream\n'+body+'\nendstream');
+  }
+  for(const image of images){
+   const id=objects.length,bytes=atob(image.url.split(',')[1]);
+   const encoded=Array.from(bytes,c=>c.charCodeAt(0).toString(16).padStart(2,'0')).join('')+'>';
+   const scale=Math.min(754/image.width,470/image.height),width=image.width*scale,height=image.height*scale;
+   const body=`BT /F 12 Tf 44 550 Td <${hex(image.name.slice(0,100))}> Tj ET q ${width} 0 0 ${height} ${(842-width)/2} ${(530-height)/2} cm /Photo Do Q`;
+   pages.push(id+' 0 R');
+   objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Resources << /Font << /F 3 0 R >> /XObject << /Photo ${id+2} 0 R >> >> /Contents ${id+1} 0 R >>`,`<< /Length ${body.length} >>\nstream\n${body}\nendstream`,`<< /Type /XObject /Subtype /Image /Width ${image.width} /Height ${image.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter [/ASCIIHexDecode /DCTDecode] /Length ${encoded.length} >>\nstream\n${encoded}\nendstream`);
   }
   objects[2]='<< /Type /Pages /Kids [ '+pages.join(' ')+' ] /Count '+pages.length+' >>';
   let out='%PDF-1.4\n',xref='xref\n0 '+objects.length+'\n0000000000 65535 f \n';
