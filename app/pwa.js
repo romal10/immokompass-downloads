@@ -162,10 +162,21 @@ const Desk=(()=>{
   else if(tab==="reports")reportPanel();
   else privatePanel?.render(tab);
  }
+ function propertyPicker(){
+  const rows=all().filter(o=>o.transaction==='buy'&&(saved.has(o.id)||compared.has(o.id)||searchRows().includes(o)&&matches(o)));
+  return `<div class="desk-property-picker"><label>Immobilie aus deiner Suche oder Merkliste<select id="deskProperty"><option value="">Objekt auswählen</option>${rows.map(o=>option(o.id,o.title+' · '+fmt(o.price),plan.property?.id)).join('')}</select></label>${button("importProperty","Objekt übernehmen",true)}${plan.property?`<div class="desk-property-detail"><strong>${esc(plan.property.title)}</strong><small>${esc(plan.property.location)} · ${esc(plan.property.source)} · <a href="${esc(safeUrl(plan.property.url))}" target="_blank" rel="noopener noreferrer">Originalangebot</a></small><small>Rechenannahmen prüfen. Offene Miete und Kosten werden zunächst mit 0 modelliert. Darlehen entspricht zunächst dem Kaufpreis.</small></div>`:'<small>Wähle ein Kaufobjekt, um die Daten und Berichte daran auszurichten.</small>'}</div>`;
+ }
+ function fromProperty(o){
+  if(!o||o.transaction!=='buy')return;
+  const p=Planning.initial(),price=o.price??0;
+  plan={...p,name:o.title.slice(0,70),price,fees:price*((STATES[o.state]??0)+2+(o.commission??0))/100,repair:0,rent:o.actualRent??o.estimatedRent??0,costs:o.fee??0,reserve:0,loans:[{...Planning.loan(),amount:price}],property:{id:o.id,title:o.title,location:[o.zip,o.city,o.district].filter(Boolean).join(' '),source:o.source,url:o.url,price:o.price??null,area:o.area??null,rooms:o.rooms??null,fee:o.fee??null,commission:o.commission??null}};
+  chosen=o.id;current=-1;year=0;show('plans');
+ }
+ function propertyRows(){const o=plan.property;return o?[["Objekt",o.title],["Lage",o.location],["Quelle",o.source],["Originalangebot",o.url],["Angebotspreis",o.price??"Offen"],["Fläche m²",o.area??"Offen"],["Zimmer",o.rooms??"Offen"],["Hausgeld",o.fee??"Offen"],["Courtage %",o.commission??"Offen"]]:[];}
  function drawPlan(){
   const p=plan;
   el.innerHTML=`<div class="ik-two"><section class="panel"><div class="ik-title"><h2>Mein Finanzplan</h2>${button("new","Neu")}</div>
-   <div class="ik-row">${(workspace.plans||[]).map((v,i)=>button("load:"+i,v.name,i===current)).join("")}</div>
+   ${propertyPicker()}<div class="ik-row">${(workspace.plans||[]).map((v,i)=>button("load:"+i,v.name,i===current)).join("")}</div>
    <form id="planForm"><label>Planname<input id="planName" maxlength="70" required value="${esc(p.name)}"></label>
    <div class="ik-grid">${field("Startjahr","start",p.start,1900,2200,1)}${field("Analysejahre","years",p.years,1,50,1)}
    ${field("Kaufpreis €","price",p.price,1)}${field("Kaufnebenkosten €","fees",p.fees)}${field("Modernisierung €","repair",p.repair)}${field("Kaltmiete €/Monat","rent",p.rent)}
@@ -258,7 +269,7 @@ const Desk=(()=>{
    <h3>Unterlagen · ${missing.length} offen</h3><p>Haken bedeutet erhalten, keine Echtheitsprüfung.</p>
    ${requirements(o).map(v=>`<label class="ik-check"><input type="checkbox" name="received" value="${esc(v)}" ${missing.includes(v)?"":"checked"}>${esc(v)}</label>`).join("")}
    <h3>Risiken prüfen</h3>${flags.map(t=>point(t,true)).join("")}
-   <div class="ik-row">${button("saveFile","Akte speichern",true)}${button("value","Bewertung") }${button("link","Originallink kopieren")}</div>
+   <div class="ik-row">${button("saveFile","Akte speichern",true)}${o.transaction==="buy"?button("planProperty","Finanzplan erstellen"):""}${button("value","Bewertung") }${button("link","Originallink kopieren")}</div>
    <details><summary>Anonyme Zusammenfassung</summary><p id="publicText">${esc(publicText(o))}</p><label class="ik-check"><input type="checkbox" id="approved">Ich gebe genau diesen Text für den Export frei.</label>${button("summary","Text lokal exportieren")}</details></section></div>`;
  }
  function publicText(o){
@@ -266,9 +277,9 @@ const Desk=(()=>{
   return ["Deutschland",modes[o.category],type,o.area>0?Math.floor(o.area/50)*50+" bis unter "+(Math.floor(o.area/50)+1)*50+" m²":"Fläche offen","Angebotsdaten ohne Verfügbarkeitsgarantie"].join(" · ");
  }
  function report(kind){
-  const header=[["Modellannahmen · EUR · keine bestätigten Bankkonditionen"]];
-  if(kind==="comparison")return [["Objektvergleich"],["Objekt","Ort","Angebot","Preis","Fläche m²","Hausgeld","Original"],...all().filter(o=>compared.has(o.id)).map(o=>[o.title,o.city,label(o),o.price??"Offen",o.area??"Offen",o.fee??"Offen",safeUrl(o.url)])];
-  if(kind==="risk")return [["Prüfung und Risiken"],["Objekt","Kategorie","Prüfpunkt"],...all().filter(o=>saved.has(o.id)||workspace.files?.[o.id]).flatMap(o=>{
+  const header=[["Modellannahmen · EUR · keine bestätigten Bankkonditionen"],...propertyRows()];
+  if(kind==="comparison")return [["Objektvergleich"],["Objekt","Ort","Angebot","Preis","Fläche m²","Hausgeld","Original"],...all().filter(o=>compared.size?compared.has(o.id):o.id===plan.property?.id).map(o=>[o.title,o.city,label(o),o.price??"Offen",o.area??"Offen",o.fee??"Offen",safeUrl(o.url)])];
+  if(kind==="risk")return [["Prüfung und Risiken"],["Objekt","Kategorie","Prüfpunkt"],...all().filter(o=>saved.has(o.id)||workspace.files?.[o.id]||o.id===plan.property?.id).flatMap(o=>{
    const {missing,flags}=review(o);
    return [[o.title,"Unterlagen offen",missing.length],...missing.map(v=>[o.title,"Fehlt",v]),...flags.map(v=>[o.title,"Risiko",v])];
   })];
@@ -285,7 +296,7 @@ const Desk=(()=>{
    ["Darlehen","Monat","Zins %","Zinsen","Tilgung","Extra","Gesamt","Restschuld"],...r.months.flatMap((rows,i)=>rows.map(m=>[i+1,m.m,m.rate,m.interest,m.principal,m.extra,m.payment,m.balance]))];
  }
  function reportPanel(){
-  el.innerHTML=`<section class="panel"><h2>Berichte</h2><p>Aktiver Plan · ${esc(plan.name)} · Jahr ${plan.start+year}. Unverschlüsselte Exporte nur auf geschütztem Storage speichern.</p>${Object.entries({finance:"Finanzierung und Tilgungspläne",comparison:"Objektvergleich",risk:"Dokumente und Risiken",tax:"Jahresprüfung Steuerberatung"}).map(([k,v])=>`<div class="ik-object ik-title"><strong>${v}</strong><div class="ik-row">${button("pdf:"+k,"PDF")}${button("excel:"+k,"Excel")}</div></div>`).join("")}</section>`;
+  el.innerHTML=`<section class="panel"><h2>Berichte</h2><p>Aktiver Plan · ${esc(plan.name)} · Jahr ${plan.start+year}. Unverschlüsselte Exporte nur auf geschütztem Storage speichern.</p>${plan.property?`<div class="desk-property-detail"><strong>${esc(plan.property.title)}</strong><small>${esc(plan.property.location)} · ${esc(plan.property.source)}</small></div>`:""}${Object.entries({finance:"Finanzierung und Tilgungspläne",comparison:"Objektvergleich",risk:"Dokumente und Risiken",tax:"Jahresprüfung Steuerberatung"}).map(([k,v])=>`<div class="ik-object ik-title"><strong>${v}</strong><div class="ik-row">${button("pdf:"+k,"PDF")}${button("excel:"+k,"Excel")}</div></div>`).join("")}</section>`;
  }
  async function store(){
   if(account)await privatePanel.save();
@@ -294,6 +305,8 @@ const Desk=(()=>{
  async function action(a,arg){
   status("");
   if(a==="tab"){if(tab==="plans"&&["reports"].includes(arg)&&!recalculate())return;show(arg);return}
+  if(a==="importProperty"){const o=byId($("#deskProperty").value);if(!o)throw Error("Bitte eine Immobilie auswählen.");fromProperty(o);return}
+  if(a==="planProperty"){fromProperty(byId(chosen));return}
   if(a==="year"){year=Number(arg);summary();return}
   if(a==="loan"||a==="drop"){
    readPlan();
@@ -341,7 +354,7 @@ const Desk=(()=>{
   action(...btn.dataset.action.split(/:(.*)/)).catch(err=>status(err.message));
  });
  const open=()=>show(tab);
- return {open,attach(panel){privatePanel=panel;Object.assign(tabs,{profile:"Konto",vault:"Tresor",access:"Freigaben"})},
+ return {open,fromProperty,attach(panel){privatePanel=panel;Object.assign(tabs,{profile:"Konto",vault:"Tresor",access:"Freigaben"})},
   session(data){account=data;workspace=data?.workspace||{};if(data?.role==="admin")tabs.management="Administration";else if(["finance","tax"].includes(data?.role))tabs.management="Meine Kunden";else delete tabs.management;if(data)tabs.notifications="Nachrichten";else delete tabs.notifications;current=workspace.plans?.length?0:-1;plan=current<0?Planning.initial():structuredClone(workspace.plans[0]);year=0;chosen="";result=null},
   context:()=>({account,workspace,el,show,status,button,roles,categories,option,progress,date,table,tab})};
 })();
