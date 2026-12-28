@@ -11,7 +11,7 @@ const resultPageSize=6;
 let resultPage=1,loadedThrough=1,similarPage=0,previousFilters="";
 let filters={location:"",type:"",budget:"",transaction:"",rooms:"",area:"",fee:"",energy:"",noCommission:false,knownPrice:false,excludeArchived:true,sort:"relevance"};
 const modes={buy:"Kaufen",rent:"Mieten",commercial:"Gewerbe",business:"Unternehmen"};
-const types={buy:["Haus","Wohnung","Mehrfamilienhaus","Grundstück"],rent:["Haus","Wohnung"],commercial:["Ladenfläche","Büro","Gastronomie","Lager / Halle"],business:["Gastronomie","Unternehmensnachfolge"]};
+const types={buy:["Haus","Wohnung","Mehrfamilienhaus","Grundstück"],rent:["Haus","Wohnung"],commercial:["Ladenfläche","Büro","Gastronomie","Lager / Halle"],business:["Gastronomie","Einzelhandel","Kiosk / Späti","Bäckerei","Friseur / Beauty","Dienstleistung","Handwerk","Onlinehandel","Unternehmensnachfolge"]};
 const all=()=>inventory.filter(o=>o&&o.id&&Germany.point(o));
 const byId=id=>all().find(o=>o.id===id);
 const label=o=>o.transaction==="rent"?(o.category==="commercial"?"Gewerbemiete":"Miete"):o.transaction==="business"?"Betriebsübernahme":o.category==="commercial"?"Gewerbekauf":"Kauf";
@@ -38,13 +38,14 @@ function syncMode(){
  $("#roomsFilter").classList.toggle("hidden",mode==="commercial"||mode==="business");
  $("#feeFilter").classList.toggle("hidden",mode!=="buy"&&mode!=="commercial");
  $("#energyFilter").classList.toggle("hidden",mode==="business");
+ $("#businessFilters").classList.toggle("hidden",mode!=="business");
  if(mode!=="commercial") $("#transaction").value="";
  if(mode==="commercial"||mode==="business") $("#rooms").value="";
  if(mode!=="buy"&&mode!=="commercial") $("#fee").value="";
  if(mode==="business") $("#energy").value="";
 }
 function readFilters(){
- filters={location:$("#location").value.trim(),type:$("#type").value,budget:$("#budget").value,minPrice:$("#minPrice").value,source:$("#sourceFilter").value,fresh:$("#freshOnly").checked,transaction:$("#transaction").value,rooms:$("#rooms").value,area:$("#area").value,fee:$("#fee").value,energy:$("#energy").value,noCommission:$("#noCommission").checked,knownPrice:$("#knownPrice").checked,excludeArchived:$("#excludeArchived").checked,sort:$("#sort").value};
+ filters={location:$("#location").value.trim(),type:$("#type").value,budget:$("#budget").value,minPrice:$("#minPrice").value,source:$("#sourceFilter").value,keyword:$("#keyword").value.trim(),minRevenue:mode==="business"?$("#minRevenue").value:"",minProfit:mode==="business"?$("#minProfit").value:"",maxBusinessRent:mode==="business"?$("#maxBusinessRent").value:"",minEmployees:mode==="business"?$("#minEmployees").value:"",fresh:$("#freshOnly").checked,transaction:$("#transaction").value,rooms:$("#rooms").value,area:$("#area").value,fee:$("#fee").value,energy:$("#energy").value,noCommission:$("#noCommission").checked,knownPrice:$("#knownPrice").checked,excludeArchived:$("#excludeArchived").checked,sort:$("#sort").value};
  filters.place=Germany.resolve(filters.location);
  filters.radius=Number($("#radius").value)||0;
  if(filters.radius&&!filters.location)filters.place.error="Für den Umkreis bitte zuerst Ort oder PLZ eingeben.";
@@ -54,7 +55,9 @@ function matches(o,ignoreLocation=false){
  const f=filters;
  if(ignoreLocation!==true&&!Germany.matches(o,f.place,f.radius))return false;
  if(f.source&&f.source!==o.source)return false;if(f.fresh&&(!o.feedId||o.archived||!o.lastSeen||Date.now()-Date.parse(o.lastSeen)>7*86400000))return false;
- if(f.minPrice&& (o.price==null||o.price<Number(f.minPrice)))return false;
+ if(f.minPrice!==""&&(o.price==null||o.price<Number(f.minPrice)))return false;
+ if(f.keyword){const text=normalize([o.title,o.type,o.sector,o.city,o.district,o.description,o.condition,...(o.pros||[]),...(o.cons||[])].filter(Boolean).join(" "));if(!normalize(f.keyword).split(/\s+/).every(word=>text.includes(word)))return false;}
+ for(const [filter,field,direction] of [['minRevenue','annualRevenue',1],['minProfit','annualProfit',1],['maxBusinessRent','monthlyRent',-1],['minEmployees','employees',1]])if(f[filter]!==""&&(typeof o[field]!=="number"||direction*(o[field]-Number(f[filter]))<0))return false;
  if(f.type&&f.type!==o.type)return false;if(f.transaction&&f.transaction!==o.transaction)return false;
  if(f.budget!==""&&(o.price==null||o.price>Number(f.budget)))return false;
  if(f.rooms!==""&&(o.rooms==null||o.rooms<Number(f.rooms)))return false;
@@ -84,11 +87,11 @@ function card(o){
  return '<article class="property-card" data-id="'+esc(o.id)+'"><div class="card-head"><div class="tag-row">'+badge(label(o),"green")+badge(o.type)+badge(status,o.archived||status.includes("prüfen")?"warn":"")+'</div><button class="save-icon '+(active?"on":"")+'" type="button" aria-pressed="'+active+'" data-save="'+esc(o.id)+'" aria-label="'+(active?"Aus Merkliste entfernen":"In Merkliste speichern")+'">'+(active?"♥":"♡")+'</button></div><p class="card-location"><span class="pin" aria-hidden="true">⌖</span>'+esc(o.zip+" "+o.city+(o.district?" · "+o.district:""))+'</p><h3><a class="listing-title" target="_blank" rel="noopener noreferrer" href="'+esc(safeUrl(o.url))+'">'+esc(o.title)+'</a></h3><div class="price-row"><div class="price">'+(o.price==null?"Preis auf Anfrage":fmt(o.price))+'<small>'+esc(priceLabel(o))+'</small></div><div class="per-unit">'+esc(unit)+'</div></div><div class="specs">'+(o.area!=null?'<span>▧ <strong>'+num(o.area,2)+' m²</strong></span>':'<span>Fläche offen</span>')+(o.rooms!=null?'<span>⌑ <strong>'+num(o.rooms)+' Zi.</strong></span>':'')+(o.energy?'<span>▤ <strong>'+esc(o.energy)+'</strong></span>':'')+(o.commission===0?'<span><strong>Provisionsfrei</strong></span>':'')+'</div><div class="cost-strip">'+costMetrics(o)+'</div><div class="card-analysis">'+point(o.pros?.[0]??"Angaben vom Originalportal")+point(o.cons?.[0]??"Noch nicht geprüft",true)+'</div><div class="card-bottom"><div class="card-source"><span>'+esc(o.source)+' · '+esc(o.updatedAt??"Datum offen")+'</span><a target="_blank" rel="noopener noreferrer" href="'+esc(safeUrl(o.url))+'">Original ansehen</a></div><div class="card-actions"><a class="primary" target="_blank" rel="noopener noreferrer" href="'+esc(safeUrl(o.url))+'">Originalanzeige öffnen</a><button class="secondary" data-detail="'+esc(o.id)+'">Kosten & Risiken</button><button class="secondary '+(compare?"selected":"")+'" data-compare="'+esc(o.id)+'" aria-pressed="'+compare+'">'+(compare?"✓ Ausgewählt":"+ Vergleich")+'</button></div></div></article>'
 }
 function renderPortals(){
- const {place,radius,type,budget,minPrice,rooms,transaction}=filters;
+ const {place,radius,type,budget,minPrice,rooms,transaction,keyword}=filters;
  $("#portalPanel").hidden=!!place.error;
  $("#portalPanel").classList.toggle("hidden",!!place.error);
  if(place.error){$("#portalLinks").innerHTML="";$("#portalText").textContent="";return}
- const terms=[place.label,radius&&radius+" km",modes[mode],type,transaction&&modes[transaction],rooms&&"ab "+rooms+" Zimmer",minPrice&&"ab "+minPrice+" €",budget&&"bis "+budget+" €"].filter(Boolean).join(" · ");
+ const terms=[place.label,radius&&radius+" km",modes[mode],type,keyword,transaction&&modes[transaction],rooms&&"ab "+rooms+" Zimmer",minPrice&&"ab "+minPrice+" €",budget&&"bis "+budget+" €",!minPrice&&!budget&&"ohne Preislimit"].filter(Boolean).join(" · ");
  $("#portalText").dataset.terms=terms;
  $("#portalText").textContent=terms+". Budget, Umkreis und weitere Filter bitte im Portal prüfen und ergänzen.";
  const local={
@@ -99,7 +102,7 @@ function renderPortals(){
  }[place.city];
  const area=local?place.city:"Deutschland";
  const statePaths={BW:"baden-wuerttemberg",BY:"bayern",BE:"berlin/berlin",BB:"brandenburg",HB:"bremen",HH:"hamburg/hamburg",HE:"hessen",MV:"mecklenburg-vorpommern",NI:"niedersachsen",NW:"nordrhein-westfalen",RP:"rheinland-pfalz",SL:"saarland",SN:"sachsen",ST:"sachsen-anhalt",SH:"schleswig-holstein",TH:"thueringen"};
- const route=mode==="commercial"?"gewerbeimmobilien":mode==="rent"?"wohnung-mieten":"immobilie-kaufen";
+ const route=mode==="commercial"?"gewerbeimmobilien":mode==="rent"?(type==="Haus"?"haus-mieten":"wohnung-mieten"):({Haus:"haus-kaufen",Wohnung:"wohnung-kaufen",Grundstück:"grundstueck-kaufen"}[type]||"immobilie-kaufen");
  const scout="https://www.immobilienscout24.de/Suche/de/";
  const scoutQuery=new URLSearchParams();
  if(minPrice||budget)scoutQuery.set("price",(minPrice||"0")+"-"+(budget||""));
@@ -113,7 +116,7 @@ function renderPortals(){
  if(mode==="rent"&&type!=="Wohnung")links.push(["ImmoScout24","Häuser zur Miete · Deutschland",scout+"haus-mieten"]);
  if(mode==="buy"&&["Haus","Wohnung","Grundstück"].includes(type))links.push(["ImmoScout24",type+" · Deutschland",scout+({Haus:"haus",Wohnung:"wohnung",Grundstück:"grundstueck"})[type]+"-kaufen"]);
  if(mode!=="business")links.push(["immowelt","Deutschland · weitere Angebote","https://www.immowelt.de/"],["meinestadt.de","Regionale Immobilien","https://www.meinestadt.de/deutschland/immobilien"],["ohne-makler.net","Private Immobilienangebote","https://www.ohne-makler.net/"]);
- else links.push(["DUB","Unternehmensbörse","https://www.dub.de/"]);
+ else{const businessQuery=[place.label,type||"Geschäft übernehmen",keyword,"Unternehmensnachfolge",budget&&"bis "+budget+" EUR"].filter(Boolean).join(" ");links.push(["Kleinanzeigen","Geschäfte & Betriebsübernahmen","https://www.kleinanzeigen.de/s-suchanfrage.html?keywords="+encodeURIComponent(businessQuery)],["Facebook","Marketplace · regionale Suche","https://www.facebook.com/marketplace/search/?query="+encodeURIComponent(businessQuery)],["DUB","Unternehmensbörse","https://www.dub.de/"]);}
  $("#portalLinks").innerHTML=links.map(([,desc,url],index)=>'<a class="portal-link" target="_blank" rel="noopener noreferrer" href="'+esc(url.startsWith(scout)&&query?url+'?'+query:url)+'"><strong>'+esc(index===0?'Regionale Angebote':index===1?'Weitere Immobilien':'Weitere Suchmöglichkeit '+(index+1))+'</strong><small>'+esc(desc)+'</small><span class="link-button">Suche öffnen ↗</span></a>').join("");
 }
 function renderResults(){
@@ -121,13 +124,22 @@ function renderResults(){
  if(signature!==previousFilters){resultPage=1;loadedThrough=1;similarPage=0;previousFilters=signature;}
  const items=sorted(all().filter(matches));const total=all().filter(o=>o.category===mode&&!o.archived).length;
  $("#resultsTitle").textContent=(mode==="commercial"?"Gewerbeimmobilien":mode==="business"?"Unternehmen finden":mode==="rent"?"Mietobjekte finden":"Immobilien zum Kauf")+(filters.place.error?"":" · "+filters.place.label+(filters.radius?" + "+filters.radius+" km":""));
- $("#nearbyModes").innerHTML="";$("#resultPagination").innerHTML="";$("#similarResults").innerHTML="";
+ $("#searchCoverage").innerHTML="";$("#nearbyModes").innerHTML="";$("#resultPagination").innerHTML="";$("#similarResults").innerHTML="";
  if(filters.place.error){
   $("#resultsSubtitle").textContent=filters.place.error;
   $("#results").innerHTML="";
   renderPortals();updateCounts();return;
  }
  const nearby=all().filter(o=>!o.archived&&Germany.matches(o,filters.place,filters.radius));
+ const {minPrice,budget,type}=filters;
+ if(minPrice!==""&&budget!==""&&Number(minPrice)>Number(budget)){
+  $("#resultsSubtitle").textContent="Der Mindestpreis darf nicht über dem Höchstpreis liegen.";$("#results").innerHTML="";renderPortals();updateCounts();return;
+ }
+ const priceLabel=minPrice!==""&&budget!==""?fmt(Number(minPrice))+" – "+fmt(Number(budget)):minPrice!==""?"Ab "+fmt(Number(minPrice)):budget!==""?"Bis "+fmt(Number(budget)):"Alle Preise · kein Limit";
+ const matchingPrices=items.map(o=>o.price).filter(v=>typeof v==='number'&&Number.isFinite(v));
+ const range=matchingPrices.length?"Vorhandene Treffer: "+fmt(Math.min(...matchingPrices))+(matchingPrices.length>1?" – "+fmt(Math.max(...matchingPrices)):""):"Keine passenden lokalen Preisangaben";
+ $("#searchCoverage").innerHTML='<div><strong>'+esc(priceLabel)+'</strong><span>'+esc(type||"Alle Objektarten")+' · '+esc(filters.place.label)+'</span><small>'+esc(range)+'. Der lokale Bestand enthält insgesamt '+total+' aktive Anzeigen dieser Kategorie bundesweit.</small></div><div class="search-coverage-actions">'+(type?'<button class="secondary" data-search-all-types>Alle Objektarten</button>':'')+(filters.location?'<button class="secondary" data-search-radius>Umkreis erweitern</button><button class="secondary" data-city="">Deutschlandweit</button>':'')+(items.length<6?'<button class="primary" id="coveragePortals">Weitere Angebote suchen</button>':'')+'</div>';
+
  $("#nearbyModes").innerHTML=Object.entries(modes).map(([m,title])=>{
   const count=nearby.filter(o=>o.category===m).length;
   return count&&m!==mode?'<button type="button" data-mode="'+m+'">'+esc(title)+' am Ort / im Umkreis ('+count+')</button>':"";
@@ -243,8 +255,8 @@ function setView(next,options={}){
 function refresh(){if(view==="search")renderResults();if(view==="saved")renderSaved();if(view==="compare")renderCompare();if($("#detailDialog").open&&selectedDetail)renderDetail(byId(selectedDetail),true);updateCounts()}
 function toggleSave(id){if(!byId(id))return;if(saved.has(id)){saved.delete(id);toast("Aus der Merkliste entfernt")}else{saved.add(id);toast("In der Merkliste gespeichert")}save("saved",[...saved]);refresh()}
 function toggleCompare(id){if(!byId(id))return;if(compared.has(id))compared.delete(id);else{if(compared.size>=4){toast("Maximal vier Objekte vergleichen.");return}compared.add(id)}save("compare",[...compared]);refresh()}
-function resetFilters(keepLocation=false){if(!keepLocation){$("#location").value="";$("#radius").value="";manualLocation()}$("#type").value="";$("#budget").value="";$("#minPrice").value="";$("#sourceFilter").value="";$("#freshOnly").checked=false;$("#rooms").value="";$("#area").value="";$("#fee").value="";$("#transaction").value="";$("#energy").value="";$("#noCommission").checked=false;$("#knownPrice").checked=false;$("#excludeArchived").checked=true;$("#sort").value="relevance";renderResults()}
-function changeMode(next){if(!modes[next])return;mode=next;filters.type="";$("#budget").value="";$("#minPrice").value="";$("#sourceFilter").value="";$("#freshOnly").checked=false;$("#rooms").value="";$("#fee").value="";$("#transaction").value="";$("#energy").value="";$("#noCommission").checked=false;$("#area").value="";syncMode();renderResults()}
+function resetFilters(keepLocation=false){if(!keepLocation){$("#location").value="";$("#radius").value="";manualLocation()}$("#type").value="";$("#budget").value="";$("#minPrice").value="";for(const id of ["keyword","minRevenue","minProfit","maxBusinessRent","minEmployees"])$("#"+id).value="";$("#sourceFilter").value="";$("#freshOnly").checked=false;$("#rooms").value="";$("#area").value="";$("#fee").value="";$("#transaction").value="";$("#energy").value="";$("#noCommission").checked=false;$("#knownPrice").checked=false;$("#excludeArchived").checked=true;$("#sort").value="relevance";renderResults()}
+function changeMode(next){if(!modes[next])return;mode=next;filters.type="";$("#budget").value="";$("#minPrice").value="";for(const id of ["keyword","minRevenue","minProfit","maxBusinessRent","minEmployees"])$("#"+id).value="";$("#sourceFilter").value="";$("#freshOnly").checked=false;$("#rooms").value="";$("#fee").value="";$("#transaction").value="";$("#energy").value="";$("#noCommission").checked=false;$("#area").value="";syncMode();renderResults()}
 function checkList(o){
  const common=["Originalexposé, Preis, Verfügbarkeit und Adresse bestätigen","Grundriss, genehmigte Fläche und Zustand prüfen","Energieausweis, Heizung, laufende Kosten und Versicherung klären"];
  if(o.transaction==="business")return ["Verkaufsumfang: Anteile, einzelne Vermögenswerte, Immobilien?","Jahresabschlüsse, BWA, nachhaltigen Gewinn und Verbindlichkeiten prüfen","Kaufpreis, Inventar und Warenbestand separat bewerten","Personal, Lieferverträge, Konzession und Genehmigungen prüfen","Vermietervertrag, Zustimmung, Restlaufzeit und Verlängerungsoptionen prüfen","Steuer- und Rechtsberatung einholen"];
@@ -265,7 +277,7 @@ function renderDetail(o,keep=false){
  if(buy){const p=o.price,t=tax(o),notar=p!=null?p*.02:null,prov=p!=null&&o.commission!=null?p*o.commission/100:null,steuer=p!=null&&t!=null?p*t/100:null,base=p!=null&&notar!=null&&steuer!=null?p+notar+steuer:null;
  costBlock='<div class="detail-grid">'+metric("Kaufpreis",fmt(p))+metric("Grunderwerbsteuer "+(t!=null?num(t,1)+" %":""),fmt(steuer))+metric("Notar & Grundbuch (2 % Modell)",fmt(notar))+metric("Käufercourtage",fmt(prov))+metric("Kauf inkl. Nebenkosten"+(o.commission==null?" (ohne Courtage)":""),fmt(cost(o)??base))+metric("Kreditrate bei 4,99 % + 2 %",p!=null?fmt(rate(p)):"Offen")+metric("Hausgeld je Monat",fmt(o.fee),o.fee>450)+metric("Rate + bekanntes Hausgeld*",p!=null?fmt(rate(p)+(o.fee??0)):"Offen")+metric("Sanierung","Offen",true)+'</div><p class="inline-note">*Genannte Hausgeldwerte werden addiert; bei fehlendem Hausgeld wird nur die Rate gezeigt. Sonstige Betriebs-, Instandhaltungs-, Umzugs- und Sanierungskosten sind nicht enthalten. Finanzierung des Kaufpreises, Nebenkosten bar; keine Bankkonditionen. Notar/Grundbuch pauschal 2 %.</p><button class="primary" data-finance="'+esc(o.id)+'">Mit diesem Objekt rechnen</button>';
  }else if(rent){costBlock='<div class="detail-grid">'+metric(o.category==="commercial"?"Nettomiete":"Kaltmiete",fmt(o.price))+metric("Warmmiete",fmt(o.warm))+metric("Kaution",fmt(o.deposit))+metric("Optionaler Stellplatz",fmt(o.parking))+metric("Nebenkosten",o.warm!=null&&o.price!=null?fmt(o.warm-o.price):"Offen")+'</div><p class="inline-note">Mietkosten laut Anzeige. Strom, Stellplatz und weitere Vertragskosten können zusätzlich anfallen; Gewerbemieten ggf. zzgl. Umsatzsteuer.</p><button class="primary" data-mini-property="'+esc(o.id)+'" data-mini-mode="'+(o.category==="commercial"?"business":"rent")+'">Kostenmodell öffnen</button>'}
- else costBlock='<div class="detail-grid">'+metric("Kaufpreis / Ablöse",fmt(o.price))+metric("Jahresumsatz","Offen")+metric("Nachhaltiger Gewinn","Offen")+metric("Verbindlichkeiten","Offen")+metric("Mietvertrag","Prüfen")+metric("Bewertung","Offen")+'</div><p class="inline-note">Betriebsübernahme ist keine Grundstücksfinanzierung. Kaufpreis, Ertrag, Vermögenswerte, Verbindlichkeiten und Working Capital separat prüfen.</p><button class="primary" data-mini-property="'+esc(o.id)+'" data-mini-mode="business">Betriebsrechnung öffnen</button>';
+ else costBlock='<div class="detail-grid">'+metric("Kaufpreis / Ablöse",fmt(o.price))+metric("Jahresumsatz",fmt(o.annualRevenue))+metric("Jahresgewinn",fmt(o.annualProfit))+metric("Monatliche Gewerbemiete",fmt(o.monthlyRent))+metric("Mitarbeiter",o.employees??"Offen")+metric("Verbindlichkeiten",fmt(o.liabilities))+metric("Mietvertrag","Prüfen")+metric("Bewertung","Offen")+'</div><p class="inline-note">Betriebsübernahme ist keine Grundstücksfinanzierung. Kaufpreis, Ertrag, Vermögenswerte, Verbindlichkeiten und Working Capital separat prüfen.</p><button class="primary" data-mini-property="'+esc(o.id)+'" data-mini-mode="business">Betriebsrechnung öffnen</button>';
  $("#detailContent").innerHTML='<div class="detail-top"><div class="detail-badges">'+badge(label(o),"green")+badge(o.type)+badge(titleStatus(o),o.archived?"warn":"")+'</div><h2>'+esc(o.title)+'</h2><p class="card-location"><span class="pin">⌖</span>'+esc(o.zip+" "+o.city+(o.district?" · "+o.district:""))+'</p><div class="price">'+fmt(o.price)+'<small>'+esc(priceLabel(o))+'</small></div><div class="detail-cta"><a class="primary" target="_blank" rel="noopener noreferrer" href="'+esc(safeUrl(o.url))+'">Originalexposé & Kontakt</a><button class="secondary" data-save="'+esc(o.id)+'">'+(saved.has(o.id)?"♥ Gemerkt":"♡ Merken")+'</button><button class="secondary" data-compare="'+esc(o.id)+'">'+(compared.has(o.id)?"✓ Im Vergleich":"+ Vergleichen")+'</button></div><div class="source-box"><strong>'+esc(o.status)+'</strong> · '+esc(o.source)+' · '+("Stand: "+esc(o.updatedAt??"Datum offen"))+'. Verfügbarkeit und Daten direkt beim Anbieter bestätigen. Bewerbungen und Dokumente ausschließlich dort einreichen.</div></div>'+
  '<section class="detail-section"><h3>Objektdaten</h3>'+evidence(o)+'<div class="detail-grid">'+metric("Fläche",o.area!=null?num(o.area,2)+" m²":"Offen")+metric("Zimmer",o.rooms!=null?num(o.rooms):"Offen")+metric("Grundstück",o.land!=null?num(o.land)+" m²":"Offen")+metric("Baujahr",o.year??"Offen")+metric("Energieklasse",o.energy??"Offen")+metric("Heizung",o.heating??"Offen")+'</div><p><strong>Zustand:</strong> '+esc(o.condition??"Offen")+'</p><p><strong>Verfügbar:</strong> '+esc(o.available??"Offen – beim Anbieter prüfen")+'</p></section>'+
  '<section class="detail-section"><h3>Vorteile und Risiken</h3><div class="split"><div class="analysis-box"><h4>Was spricht dafür?</h4>'+o.pros.map(t=>point(t)).join("")+'</div><div class="analysis-box"><h4>Was muss geprüft werden?</h4>'+o.cons.map(t=>point(t,true)).join("")+'</div></div></section>'+
@@ -338,11 +350,13 @@ document.addEventListener("click",e=>{
  if(b.dataset.resultPage){resultPage=Number(b.dataset.resultPage);loadedThrough=resultPage;renderResults();$("#resultsAnchor").scrollIntoView({behavior:"smooth"});return;}
  if(b.dataset.resultMore!==undefined){loadedThrough++;renderResults();return;}
  if(b.dataset.similarMore!==undefined){similarPage++;renderResults();return;}
- if(b.id==="emptyPortals"){$("#portalPanel").open=true;$("#portalPanel").scrollIntoView({behavior:"smooth"});return}
+ if(b.dataset.searchAllTypes!==undefined){$("#type").value="";renderResults();return;}
+ if(b.dataset.searchRadius!==undefined){const distances=[5,10,25,50,100];$("#radius").value=String(distances.find(n=>n>filters.radius)||100);renderResults();return;}
+ if(b.id==="coveragePortals"||b.id==="emptyPortals"){$("#portalPanel").open=true;$("#portalPanel").scrollIntoView({behavior:"smooth"});return}
  if(b.id==="clearCompare"){compared.clear();save("compare",[]);refresh();return}
 });
 $("#searchForm").addEventListener("submit",e=>{e.preventDefault();renderResults();$("#resultsAnchor").scrollIntoView({behavior:"smooth"})});
-["radius","type","budget","minPrice","sourceFilter","freshOnly","transaction","rooms","area","fee","energy","noCommission","knownPrice","excludeArchived","sort"].forEach(id=>$("#"+id).addEventListener("change",renderResults));
+["radius","type","budget","minPrice","keyword","minRevenue","minProfit","maxBusinessRent","minEmployees","sourceFilter","freshOnly","transaction","rooms","area","fee","energy","noCommission","knownPrice","excludeArchived","sort"].forEach(id=>$("#"+id).addEventListener("change",renderResults));
 let requestId=0;
 function manualLocation(){
  requestId++;

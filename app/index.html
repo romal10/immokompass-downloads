@@ -19,7 +19,7 @@
     </nav>
     <div class="nav-actions">
       <button class="ghost saved-button" data-view="saved"><span aria-hidden="true">♡</span> <span>Merkliste</span> <span class="nav-count" id="savedCount">0</span></button>
-      <button class="secondary compact" id="installApp" hidden>App installieren</button>
+      <a class="secondary" href="https://oregon-idle-exceptions-categories.trycloudflare.com/?account=login" rel="noopener noreferrer">Anmelden</a><a class="primary" href="https://oregon-idle-exceptions-categories.trycloudflare.com/?account=register" rel="noopener noreferrer">Registrieren</a><button class="secondary compact" id="installApp" hidden>App installieren</button>
     </div>
   </div>
 </header>
@@ -57,7 +57,7 @@
   <section class="wrap results-layout" id="resultsAnchor">
     <aside class="filters">
       <div class="filter-head"><h2>Filter</h2><button class="text-btn" id="resetFilters">Zurücksetzen</button></div>
-      <div class="filter-group"><label for="minPrice">Preis ab (€)</label><input id="minPrice" type="number" min="0" step="1" placeholder="Kein Mindestpreis"></div><div class="filter-group"><label for="sourceFilter">Anbieter</label><select id="sourceFilter"><option value="">Alle Anbieter</option></select></div><div class="filter-group" id="transactionFilter"><label for="transaction">Geschäftsart</label><select id="transaction"><option value="">Kauf & Miete</option><option value="buy">Kaufen</option><option value="rent">Mieten</option></select></div>
+      <div class="filter-group"><label for="minPrice">Preis ab (€)</label><input id="minPrice" type="number" min="0" step="1" placeholder="Kein Mindestpreis"></div><div class="filter-group"><label for="sourceFilter">Anbieter</label><select id="sourceFilter"><option value="">Alle Anbieter</option></select></div><div class="filter-group"><label for="keyword">Stichwörter</label><input id="keyword" type="search" placeholder="z. B. Laden, Café, Lager"></div><div class="filter-group hidden" id="businessFilters"><label for="minRevenue">Jahresumsatz ab (€)</label><input id="minRevenue" type="number" min="0" placeholder="Beliebig"><label for="minProfit">Jahresgewinn ab (€)</label><input id="minProfit" type="number" step="1" placeholder="Beliebig"><label for="maxBusinessRent">Monatsmiete bis (€)</label><input id="maxBusinessRent" type="number" min="0" placeholder="Beliebig"><label for="minEmployees">Mitarbeiter ab</label><input id="minEmployees" type="number" min="0" placeholder="Beliebig"><small>Aktive Kriterien erfordern bekannte Anbieterangaben.</small></div><div class="filter-group" id="transactionFilter"><label for="transaction">Geschäftsart</label><select id="transaction"><option value="">Kauf & Miete</option><option value="buy">Kaufen</option><option value="rent">Mieten</option></select></div>
       <div class="filter-group" id="roomsFilter"><label for="rooms">Zimmer ab</label><select id="rooms"><option value="">Beliebig</option><option value="2">2 Zimmer</option><option value="3">3 Zimmer</option><option value="4">4 Zimmer</option><option value="5">5 Zimmer</option><option value="6">6 Zimmer</option></select></div>
       <div class="filter-group"><label for="area">Fläche ab (m²)</label><input id="area" type="number" min="0" placeholder="Beliebig"></div>
       <div class="filter-group" id="feeFilter"><label for="fee">Hausgeld bis (€ / Monat)</label><input id="fee" type="number" min="0" placeholder="Beliebig"><small>Nur Angebote mit bekanntem Hausgeld.</small></div>
@@ -68,7 +68,7 @@
     <div class="results-main">
       <div class="results-heading"><div><p class="eyebrow">MARKTÜBERSICHT</p><h2 id="resultsTitle">Immobilien entdecken</h2><p id="resultsSubtitle" role="status"></p></div><label class="sort"><span>Sortieren nach</span><select id="sort"><option value="relevance">Relevanz</option><option value="priceAsc">Preis aufsteigend</option><option value="priceDesc">Preis absteigend</option><option value="area">Größte Fläche</option><option value="monthly">Monatliche Kosten</option></select></label></div>
       <div class="notice"><span class="notice-icon" aria-hidden="true">i</span><div><strong><span id="feedStatus">Öffentliche Demo ohne Inserate.</span></strong> Suchprofil erstellen und direkt auf den Portalen weitersuchen.</div></div>
-      <div id="nearbyModes" class="quick-locations"></div><div class="list-grid" id="results"></div><nav id="resultPagination" class="result-pagination" aria-label="Ergebnisseiten"></nav><section id="similarResults"></section>
+      <div id="searchCoverage" class="search-coverage" aria-live="polite"></div><div id="nearbyModes" class="quick-locations"></div><div class="list-grid" id="results"></div><nav id="resultPagination" class="result-pagination" aria-label="Ergebnisseiten"></nav><section id="similarResults"></section>
       <details class="portal-panel" id="portalPanel"><summary>Weitere externe Suchmöglichkeiten</summary><div><p id="portalText"></p><button class="secondary" id="copyProfile">Suchprofil kopieren</button></div><div class="portal-links" id="portalLinks"></div></details>
     </div>
   </section>
