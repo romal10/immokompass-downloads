@@ -25,6 +25,7 @@ const Germany = (() => {
  function point(o){
   if(o.country && o.country!=="DE")return;
   const rows=byZip.get(o.zip)||[], city=key(o.city);
+  if(o.live&&o.locationPrecision==='city'&&!o.zip)return byName.get(city)?.[0];
   return rows.find(p=>key(p[1])===city)||rows.find(p=>key(p[5])===city);
  }
  function resolve(value){
@@ -48,6 +49,7 @@ const Germany = (() => {
   const p=point(o);
   if(!p)return false;
   if(!place.center)return true;
+  if(o.live&&o.locationPrecision==='city'&&!o.zip)return !place.zip&&(key(place.city)===key(o.city)||place.rows.includes(p)||key(place.city)===key(p[5]));
   if(radius)return km(p,place.center)<=radius;
   return place.rows.includes(p)||place.rows.some(r=>r[0]===o.zip && key(r[5])===key(o.city));
  }

@@ -50,7 +50,7 @@
       <div class="geo-row">
 <label><span>Umkreis</span><select id="radius"><option value="">Nur Ort / PLZ</option><option value="5">5 km</option><option value="10">10 km</option><option value="25">25 km</option><option value="50">50 km</option><option value="100">100 km</option></select></label>
 <button type="button" class="secondary" id="locate">⌖ Standort verwenden</button>
-<small id="geoStatus" role="status">Deutschland · Standort optional. Alternativ Ort oder PLZ eingeben.</small></div>
+<small id="geoStatus" role="status">Ort eingeben: standardmäßig 25 km Umkreis. Du kannst den Radius jederzeit ändern.</small></div>
 <div class="quick-locations"><span>Beliebte Suchorte</span><button type="button" data-city="Pinneberg">Pinneberg</button><button type="button" data-city="Hamburg">Hamburg</button><button type="button" data-city="Clausthal-Zellerfeld">Clausthal-Zellerfeld</button><button type="button" data-city="Frankfurt am Main">Frankfurt am Main</button><button type="button" data-city="Berlin">Berlin</button><button type="button" data-city="München">München</button><button type="button" data-city="">Deutschland</button></div>
     </form>
   </div>
@@ -67,7 +67,7 @@
     </aside>
     <div class="results-main">
       <div class="results-heading"><div><p class="eyebrow">MARKTÜBERSICHT</p><h2 id="resultsTitle">Immobilien entdecken</h2><p id="resultsSubtitle" role="status"></p></div><label class="sort"><span>Angebotsquelle</span><select id="resultScope"><option value="">Alle passenden Angebote</option><option value="live">Nur Live-Angebote</option><option value="local">Nur gespeicherte Angebote</option></select></label><label class="sort"><span>Sortieren nach</span><select id="sort"><option value="relevance">Relevanz</option><option value="priceAsc">Preis aufsteigend</option><option value="priceDesc">Preis absteigend</option><option value="area">Größte Fläche</option><option value="monthly">Monatliche Kosten</option></select></label></div>
-      <div class="notice"><span class="notice-icon" aria-hidden="true">i</span><div><strong><span id="feedStatus">Live-Angebote über die lokale ImmoKompass-Verbindung.</span></strong> Suchkriterien werden beim Anbieter abgefragt.<div id="liveSearchStatus" aria-live="polite"></div></div></div></div>
+      <div class="notice"><span class="notice-icon" aria-hidden="true">i</span><div><strong><span id="feedStatus">Angebote aus verbundenen Quellen.</span></strong> Verfügbarkeit und Angaben beim ursprünglichen Anbieter prüfen.<div id="liveSearchStatus" aria-live="polite"></div></div></div></div>
       <div id="searchCoverage" class="search-coverage" aria-live="polite"></div><div id="nearbyModes" class="quick-locations"></div><div class="list-grid" id="results"></div><nav id="resultPagination" class="result-pagination" aria-label="Ergebnisseiten"></nav><section id="similarResults"></section>
       <details class="portal-panel" id="portalPanel"><summary>Weitere externe Suchmöglichkeiten</summary><div><p id="portalText"></p><button class="secondary" id="copyProfile">Suchprofil kopieren</button></div><div class="portal-links" id="portalLinks"></div></details>
     </div>
