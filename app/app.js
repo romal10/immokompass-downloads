@@ -445,5 +445,17 @@ function investmentModel({debt,rateP,n,rent,housing,repair,total}) {
    '</div><p class="inline-note">Restschuld bei konstanter Rate und konstantem Zins. Stressfall ab Kauf mit 2 Prozentpunkten mehr Zins, 20 % weniger Mietbeitrag und ohne Airbnb. Sanierungspuffer einmalig separat. Airbnb deckt im Basismodell die verbleibenden Objektkosten inklusive Kreditrate und Zusatzkosten bei maximal 30 Nächten. Vor Steuern, ohne private Ausgaben.</p>';
 }
 
-
-function requestLiveSearch() {}
+var liveTimer,liveRequest=0,lastLiveSignature='';
+function requestLiveSearch(force=false){
+ clearTimeout(liveTimer);const request=++liveRequest;const status=$('#liveSearchStatus');
+ if(!['buy','commercial'].includes(mode)||filters.place?.error||filters.source&&filters.source!==(mode==='buy'?'Objelio':'Sauer Gewerbeimmobilien')){status.textContent='';return;}
+ const place=filters.place,number=v=>v===''?undefined:Number(v);
+ const body={category:mode,transaction:filters.transaction||undefined,city:place.city||undefined,zip:place.zip||undefined,radius:filters.radius||undefined,type:filters.type||undefined,budget:number(filters.budget),minPrice:number(filters.minPrice),area:number(filters.area),rooms:number(filters.rooms)};
+ const signature=JSON.stringify(body);if(!force&&signature===lastLiveSignature){status.textContent='Live-Ergebnisse für diese Suche geladen.';return;}
+ status.textContent='Live-Angebote werden abgefragt …';
+ liveTimer=setTimeout(async()=>{try{const response=await fetch('https://separately-inbox-petersburg-chambers.trycloudflare.com/api/public/live-search',{method:'POST',headers:{'Content-Type':'application/json','X-ImmoKompass':'local'},body:signature});const data=await response.json();if(!response.ok||!Array.isArray(data.listings))throw Error('Live-Suche derzeit nicht verfügbar');if(request!==liveRequest)return;
+ const states={BW:'Baden-Württemberg',BY:'Bayern',BE:'Berlin',BB:'Brandenburg',HB:'Bremen',HH:'Hamburg',HE:'Hessen',MV:'Mecklenburg-Vorpommern',NI:'Niedersachsen',NW:'Nordrhein-Westfalen',RP:'Rheinland-Pfalz',SL:'Saarland',SN:'Sachsen',ST:'Sachsen-Anhalt',SH:'Schleswig-Holstein',TH:'Thüringen'};
+ for(const row of data.listings){const point=Germany.point(row);if(point)liveListings.set(row.id,{...row,state:states[point[4]]});}
+ lastLiveSignature=signature;filters.type=$('#type').value;syncMode();renderResults();const matching=data.listings.filter(o=>matches(o)).length;status.textContent=matching+' passende Live-Angebote · '+data.listings.length+' echte Anbieter-Treffer geprüft.'+(data.total>data.listings.length?' Weitere Angebote ggf. beim Anbieter.':'');if(data.moreUrl&&safeUrl(data.moreUrl)!=='#'){const link=document.createElement('a');link.href=safeUrl(data.moreUrl);link.target='_blank';link.rel='noopener noreferrer';link.textContent=' Alle Angebote beim Anbieter ↗';status.append(link);}
+ }catch{if(request===liveRequest)status.textContent='Live-Anbieter momentan nicht erreichbar. Lokale Ergebnisse bleiben sichtbar.';}},300);
+}
