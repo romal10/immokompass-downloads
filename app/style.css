@@ -107,3 +107,4 @@
 
 /* Keep navigation controls in separate grid columns at every width. */
 .nav-track #mainNav{display:flex;flex:0 1 auto;grid-column:2;grid-row:1;order:0!important;max-width:100%;min-width:0;align-self:stretch}.nav-track #navPrev{grid-column:1;grid-row:1;order:0}.nav-track #navNext{grid-column:3;grid-row:1;order:0}.nav-track .nav-arrow{z-index:1;touch-action:manipulation}.nav-track{max-width:100%;min-width:0}.filters input[type=number]{font-variant-numeric:tabular-nums}@media(max-width:520px){.nav-actions{min-width:0}.nav-track{width:100%;flex-basis:100%}.filters #businessFilters{grid-column:1/-1;display:grid;grid-template-columns:1fr;gap:6px}}
+@media(max-width:520px){.header .nav-actions{flex:1 1 100%;max-width:100%;margin-left:0;justify-content:flex-end;flex-wrap:wrap}.header .nav-actions .primary,.header .nav-actions .secondary{max-width:100%;white-space:normal}.header .nav-track{flex:1 1 100%;max-width:100%}}
