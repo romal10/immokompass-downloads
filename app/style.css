@@ -108,3 +108,10 @@
 /* Keep navigation controls in separate grid columns at every width. */
 .nav-track #mainNav{display:flex;flex:0 1 auto;grid-column:2;grid-row:1;order:0!important;max-width:100%;min-width:0;align-self:stretch}.nav-track #navPrev{grid-column:1;grid-row:1;order:0}.nav-track #navNext{grid-column:3;grid-row:1;order:0}.nav-track .nav-arrow{z-index:1;touch-action:manipulation}.nav-track{max-width:100%;min-width:0}.filters input[type=number]{font-variant-numeric:tabular-nums}@media(max-width:520px){.nav-actions{min-width:0}.nav-track{width:100%;flex-basis:100%}.filters #businessFilters{grid-column:1/-1;display:grid;grid-template-columns:1fr;gap:6px}}
 @media(max-width:520px){.header .nav-actions{flex:1 1 100%;max-width:100%;margin-left:0;justify-content:flex-end;flex-wrap:wrap}.header .nav-actions .primary,.header .nav-actions .secondary{max-width:100%;white-space:normal}.header .nav-track{flex:1 1 100%;max-width:100%}}
+
+.vm-bar{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-end;margin-bottom:18px}.vm-bar label:not(.check-line),.vm-letter label{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:680}
+#vermieterPage input:not([type=checkbox]),#vermieterPage textarea{padding:10px;border:1px solid var(--line);border-radius:8px;width:100%}
+#vermieterPage .property-card{overflow-wrap:anywhere}#vermieterPage h2{margin-top:36px}
+.vm-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.vm-actions .secondary{margin:0}.vm-box{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:18px;margin:18px 0}.vm-box summary{cursor:pointer;font-weight:700}.vm-box form{margin-top:14px}.vm-letter{display:grid;gap:12px;margin-bottom:12px}
+@media(max-width:700px){#vermieterPage .list-grid{grid-template-columns:1fr}}
+#vmMore[hidden]{display:none}
